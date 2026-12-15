@@ -196,6 +196,7 @@
 
 
 
+            <button type="button" id="retryLogout" class="secondary-button hidden">Reintentar cierre de sesión</button>
         </form>
 
 
@@ -220,7 +221,7 @@
 
 
 
-<div class="app">
+<div id="appShell" class="app hidden">
 
 
 
@@ -526,7 +527,7 @@
 
 
 
-                <div class="status">
+                <div class="status" role="status">
 
 
 
@@ -534,7 +535,7 @@
 
 
 
-                    Sistema activo
+                    <strong id="serverStatusText">Comprobando conexión</strong>
 
 
 
@@ -546,7 +547,7 @@
 
                 <button
 
-                    id="logoutButton"
+                    id="logoutButton" type="button" aria-label="Cerrar sesión"
 
                     class="profile-button"
 
@@ -554,7 +555,7 @@
 
                 >
 
-                    AG
+                    Salir
 
                 </button>
 
@@ -572,7 +573,7 @@
 
 
 
-        <div id="section-dashboard" class="page-section">
+        <div id="section-dashboard" class="page-section"><p id="dashboardMessage" role="status"></p>
 
         <!-- HERO -->
 
@@ -1133,9 +1134,10 @@
         
 <!-- INVENTARIO -->
 <section id="section-vehiculos" class="page-section hidden">
-  <div class="section-head"><div><p class="small-text">INVENTARIO</p><h2>Vehículos registrados</h2><p>Consulta las fotografías y administra el inventario.</p></div><button class="primary-button admin-only" id="nuevoDesdeInventario">+ Agregar vehículo</button></div>
-  <div id="inventoryMessage" class="notice hidden"></div>
+  <div class="section-head"><div><p class="small-text">INVENTARIO</p><h2>Vehículos registrados</h2><p>Consulta las fotografías y administra el inventario.</p></div><button class="primary-button admin-only" id="nuevoDesdeInventario" type="button">+ Agregar vehículo</button></div>
+  <p id="inventoryMessage" class="notice" role="status"></p>
   <div id="inventoryGrid" class="vehicle-grid"></div>
+  <nav id="pagination-vehiculos" class="pagination hidden" aria-label="Paginación del inventario"><button type="button" class="secondary-button">Anterior</button><span aria-live="polite"></span><button type="button" class="secondary-button">Siguiente</button></nav>
 </section>
 
 <!-- FORMULARIO -->
@@ -1165,13 +1167,14 @@
   <form id="searchForm" class="panel search-form">
     <label>Marca<input name="marca" placeholder="Ej. Toyota"></label>
     <label>Modelo<input name="modelo" placeholder="Ej. RAV4"></label>
-    <label>Precio mínimo<input name="precio_min" type="number" min="0" placeholder="0"></label>
-    <label>Precio máximo<input name="precio_max" type="number" min="0" placeholder="Sin límite"></label>
+    <label>Precio mínimo<input name="precio_min" type="number" min="0" step="0.01" placeholder="0"></label>
+    <label>Precio máximo<input name="precio_max" type="number" min="0" step="0.01" placeholder="Sin límite"></label>
     <label>Estado<select name="estado"><option value="">Todos</option><option value="disponible">Disponible</option><option value="apartado">Apartado</option><option value="vendido">Vendido</option></select></label>
     <button class="primary-button" type="submit">Buscar</button><button class="secondary-button" id="clearSearch" type="button">Limpiar</button>
   </form>
-  <p id="searchCount" class="results-count"></p>
+  <p id="searchCount" class="results-count" role="status"></p>
   <div id="searchResults" class="vehicle-grid"></div>
+  <nav id="pagination-buscar" class="pagination hidden" aria-label="Paginación de resultados"><button type="button" class="secondary-button">Anterior</button><span aria-live="polite"></span><button type="button" class="secondary-button">Siguiente</button></nav>
 </section>
 
 <!-- USUARIOS -->
@@ -1188,8 +1191,9 @@
     <button id="saveUserButton" type="submit" class="primary-button">Crear usuario</button>
     <p id="userFormMessage" class="notice" role="status"></p>
   </form>
-  <div id="usersMessage" class="notice"></div>
+  <p id="usersMessage" class="notice" role="status"></p>
   <div id="usersList" class="panel users-list"></div>
+  <nav id="pagination-usuarios" class="pagination hidden" aria-label="Paginación de usuarios"><button type="button" class="secondary-button">Anterior</button><span aria-live="polite"></span><button type="button" class="secondary-button">Siguiente</button></nav>
 </section>
 
 <!-- DETALLE -->

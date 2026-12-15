@@ -1,27 +1,6 @@
-
-import os
-import tempfile
-from pathlib import Path
-
-# Base de datos temporal para pruebas.
-# Se configura ANTES de importar los módulos de AutoGestor.
-directorio_temporal = tempfile.mkdtemp(
-    prefix="autogestor_tests_"
-)
-
-ruta_db = Path(directorio_temporal) / "autogestor_test.db"
-
-os.environ["DATABASE_URL"] = (
-    f"sqlite:///{ruta_db.as_posix()}"
-)
-os.environ["SECRET_KEY"] = (
-    "clave-exclusiva-de-pruebas-123456789"
-)
-os.environ["IMAGE_STORAGE"] = "local"
-
 from fastapi.testclient import TestClient
+
 from main import app
-from database import engine
 
 
 # PRUEBA 1: Consultar vehículos sin iniciar sesión.
@@ -35,10 +14,7 @@ def test_consultar_vehiculos_sin_token():
 # PRUEBA 2: Crear vehículo sin iniciar sesión.
 def test_crear_vehiculo_sin_token():
     with TestClient(app) as cliente:
-        respuesta = cliente.post(
-            "/vehiculos",
-            json={}
-        )
+        respuesta = cliente.post("/vehiculos", json={})
 
     assert respuesta.status_code == 401
 
@@ -59,10 +35,6 @@ def test_consultar_perfil_sin_token():
     assert respuesta.status_code == 401
 
 
-# Cerrar las conexiones al finalizar las pruebas.
-def pytest_sessionfinish(session, exitstatus):
-    engine.dispose()
-
 def test_usuario_sin_permiso_no_puede_crear_vehiculo():
     from uuid import uuid4
 
@@ -74,20 +46,25 @@ def test_usuario_sin_permiso_no_puede_crear_vehiculo():
     contrasena = "contrasena-ficticia-de-prueba"
 
     with SessionLocal() as db:
-        db.add(Usuario(
-            nombre="Lector de prueba",
-            email=correo,
-            contraseña=hash_password(contrasena),
-            rol="usuario",
-            activo=True,
-        ))
+        db.add(
+            Usuario(
+                nombre="Lector de prueba",
+                email=correo,
+                contraseña=hash_password(contrasena),
+                rol="usuario",
+                activo=True,
+            )
+        )
         db.commit()
 
     with TestClient(app) as cliente:
-        login = cliente.post("/login", json={
-            "email": correo,
-            "contraseña": contrasena,
-        })
+        login = cliente.post(
+            "/login",
+            json={
+                "email": correo,
+                "contraseña": contrasena,
+            },
+        )
         assert login.status_code == 200
 
         respuesta = cliente.post(
@@ -96,6 +73,7 @@ def test_usuario_sin_permiso_no_puede_crear_vehiculo():
             json={"marca": "Marca QA", "modelo": "Modelo QA", "año": 2024, "precio": 100},
         )
         assert respuesta.status_code == 403
+
 
 def test_admin_puede_crear_y_consultar_vehiculo():
     from uuid import uuid4
@@ -108,20 +86,25 @@ def test_admin_puede_crear_y_consultar_vehiculo():
     contrasena = "contrasena-ficticia-de-prueba"
 
     with SessionLocal() as db:
-        db.add(Usuario(
-            nombre="Admin de prueba",
-            email=correo,
-            contraseña=hash_password(contrasena),
-            rol="admin",
-            activo=True,
-        ))
+        db.add(
+            Usuario(
+                nombre="Admin de prueba",
+                email=correo,
+                contraseña=hash_password(contrasena),
+                rol="admin",
+                activo=True,
+            )
+        )
         db.commit()
 
     with TestClient(app) as cliente:
-        login = cliente.post("/login", json={
-            "email": correo,
-            "contraseña": contrasena,
-        })
+        login = cliente.post(
+            "/login",
+            json={
+                "email": correo,
+                "contraseña": contrasena,
+            },
+        )
         assert login.status_code == 200
         headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
 

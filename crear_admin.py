@@ -24,9 +24,7 @@ def main() -> int:
         parser.exit(1, "Las contraseñas no coinciden.\n")
 
     try:
-        admin = UsuarioCreate(
-            nombre=args.nombre.strip(), email=args.email, contraseña=password, rol="admin"
-        )
+        admin = UsuarioCreate(nombre=args.nombre.strip(), email=args.email, contraseña=password, rol="admin")
     except ValidationError as error:
         campos = ", ".join(str(item["loc"][0]) for item in error.errors())
         parser.exit(1, f"Revisa estos campos: {campos}.\n")
@@ -43,7 +41,7 @@ def main() -> int:
             if crear_usuario(db, admin) is None:
                 parser.exit(1, "Ese correo ya existe o la base rechazó el alta.\n")
     except SQLAlchemyError:
-        parser.exit(1, "Verifica la conexión y arranca AutoGestor para crear las tablas.\n")
+        parser.exit(1, "Verifica la conexión y aplica las migraciones con alembic upgrade head.\n")
 
     print("Administrador creado. Ya puedes iniciar sesión en AutoGestor.")
     return 0

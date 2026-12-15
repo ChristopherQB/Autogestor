@@ -1,214 +1,519 @@
 "use strict";
 
 const $ = id => document.getElementById(id);
-const tokenKey = "autogestor_token";
-let vehiculos = [];
-let usuario = null;
-let editandoId = null;
+const moneda = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" });
+const precio = valor => moneda.format(Number(valor) || 0);
+const texto = valor => String(valor ?? "").replace(/[&<>"']/g, c => (
+  { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]
+));
+const titulo = v => [v.marca, v.modelo, v.año].join(" ");
+const nombres = {
+  dashboard: "Panel de control", vehiculos: "Inventario de vehículos",
+  agregar: "Gestionar vehículo", buscar: "Buscar vehículos", usuarios: "Usuarios",
+};
+const vistas = {
+  vehiculos: { ruta: "/vehiculos", lista: "inventoryGrid", mensaje: "inventoryMessage", limite: 12 },
+  buscar: { ruta: "/vehiculos", lista: "searchResults", mensaje: "searchCount", limite: 12 },
+  usuarios: { ruta: "/usuarios", lista: "usersList", mensaje: "usersMessage", limite: 20 },
+};
+let usuario;
+let editando;
+let seccion;
+let sesion = 0;
 let toastTimer;
+let focoDetalle;
+const paginas = {};
+const solicitudes = {};
+try { localStorage.removeItem("autogestor_token"); } catch {}
 
-const precio = valor => new Intl.NumberFormat("es-MX", {style:"currency",currency:"MXN",maximumFractionDigits:0}).format(Number(valor)||0);
-const escapeHTML = valor => String(valor ?? "").replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const principal = v => (v.imagenes || []).find(i=>i.principal) || (v.imagenes||[])[0];
-const titulo = v => `${v.marca} ${v.modelo} ${v.año}`;
+function toast(mensaje) {
+  const el = $("toast");
+  el.textContent = mensaje;
+  el.classList.remove("hidden");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.add("hidden"), 4000);
+}
 
-function toast(mensaje){const el=$("toast");el.textContent=mensaje;el.classList.remove("hidden");clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.add("hidden"),4000);}
-function salir(mensaje=""){
- localStorage.removeItem(tokenKey); usuario=null;vehiculos=[];
- $("loginModal").classList.remove("hidden");$("detailModal").classList.add("hidden");
- $("loginError").textContent=mensaje;
+function aplicarPermisos() {
+  document.querySelectorAll("button.admin-only,.nav-item.admin-only,[data-admin='true']")
+    .forEach(el => el.classList.toggle("hidden", usuario?.rol !== "admin"));
+  $("sidebarUserName").textContent = usuario?.nombre ?? "";
+  $("sidebarUserRole").textContent = usuario?.rol === "admin" ? "Administrador" : "Usuario";
 }
-async function api(ruta, opciones={}){
- const headers={...(opciones.headers||{})};
- const token=localStorage.getItem(tokenKey);
- if(token) headers.Authorization=`Bearer ${token}`;
- if(opciones.body && !(opciones.body instanceof FormData)) headers["Content-Type"]="application/json";
- let respuesta;
- try {respuesta=await fetch(ruta,{...opciones,headers});}catch{throw new Error("No se pudo conectar con el servidor.");}
- if(respuesta.status===401){salir("Tu sesión expiró. Inicia sesión nuevamente.");throw new Error("Sesión expirada");}
- let datos=null;try{datos=await respuesta.json();}catch{}
- if(!respuesta.ok){
-  const detalle=datos?.detail;
-  throw new Error(typeof detalle==="string"?detalle:Array.isArray(detalle)?detalle.map(e=>e.msg).join("; "):`Error ${respuesta.status}`);
- }
- return datos;
+
+function limpiarSesion(mensaje = "") {
+  sesion++;
+  usuario = editando = seccion = null;
+  for (const vista of Object.keys(vistas)) paginas[vista] = 1;
+  for (const id of [
+    "detailContent", "inventoryGrid", "searchResults", "usersList", "existingImages",
+    "vehiculosLista", "brandLegend", "searchCount", "usersMessage", "userFormMessage",
+    "inventoryMessage", "vehicleFormMessage", "totalVehiculos", "valorInventario",
+    "precioPromedio", "totalMarcas", "chartTotal", "dashboardMessage", "toast",
+  ]) $(id).replaceChildren();
+  for (const id of ["loginForm", "searchForm", "userForm", "vehicleForm"]) $(id).reset();
+  for (const el of document.querySelectorAll(".pagination")) el.classList.add("hidden");
+  $("detailModal").classList.add("hidden");
+  $("toast").classList.add("hidden");
+  $("appShell").classList.add("hidden");
+  $("loginModal").classList.remove("hidden");
+  $("loginError").textContent = mensaje;
+  $("retryLogout").classList.add("hidden");
+  document.querySelector(".chart-circle").style.background = "";
+  aplicarPermisos();
 }
-function esAdmin(){return usuario?.rol==="admin";}
-function aplicarPermisos(){
- document.querySelectorAll(".admin-only,[data-admin='true']").forEach(el=>el.classList.toggle("hidden",!esAdmin()));
- $("sidebarUserName").textContent=usuario?.nombre||usuario?.email||"Usuario";
- $("sidebarUserRole").textContent=esAdmin()?"Administrador":"Usuario";
- $("logoutButton").textContent="Salir";
- $("logoutButton").style.width="auto";$("logoutButton").style.padding="0 12px";
+
+class SolicitudObsoleta extends Error {}
+
+function mostrarError(error) {
+  if (!(error instanceof SolicitudObsoleta)) toast(error.message);
 }
-function irA(seccion){
- if((seccion==="agregar"||seccion==="usuarios")&&!esAdmin()){toast("No tienes permisos para esta sección.");return;}
- document.querySelectorAll(".page-section").forEach(el=>el.classList.toggle("hidden",el.id!==`section-${seccion}`));
- document.querySelectorAll(".nav-item[data-section]").forEach(el=>el.classList.toggle("active",el.dataset.section===seccion));
- const nombres={dashboard:"Panel de control",vehiculos:"Inventario de vehículos",agregar:"Gestionar vehículo",buscar:"Buscar vehículos",usuarios:"Usuarios"};
- const cabecera=document.querySelector(".topbar h1");if(cabecera)cabecera.textContent=nombres[seccion]||"AutoGestor";
- if(seccion==="vehiculos") renderVehiculos($("inventoryGrid"),vehiculos);
- if(seccion==="buscar") buscar();
- if(seccion==="usuarios") cargarUsuarios();
- window.scrollTo({top:0,behavior:"smooth"});
-}
-function renderVehiculos(contenedor,lista){
- contenedor.replaceChildren();
- if(!lista.length){contenedor.innerHTML='<div class="notice">No se encontraron vehículos.</div>';return;}
- for(const v of lista){
-  const card=document.createElement("article");card.className="vehicle-card";
-  const img=principal(v);
-  card.innerHTML=`${img?`<img class="vehicle-photo" alt="Foto de ${escapeHTML(titulo(v))}" src="${escapeHTML(img.url)}">`:'<div class="vehicle-photo-empty">Sin fotografía</div>'}
-  <div class="vehicle-info"><span class="state-pill ${escapeHTML(v.estado||'disponible')}">${escapeHTML(v.estado||'disponible')}</span><h3>${escapeHTML(titulo(v))}</h3><p>${Number(v.kilometraje||0).toLocaleString('es-MX')} km · ${escapeHTML(v.color||'No especificado')}</p><strong>${precio(v.precio)}</strong><div class="vehicle-actions"><button type="button" data-action="ver">Ver detalles</button>${esAdmin()?'<button type="button" data-action="editar">Editar</button><button type="button" class="danger" data-action="eliminar">Eliminar</button>':''}</div></div>`;
-  card.querySelectorAll("[data-action]").forEach(b=>b.addEventListener("click",()=>{
-   if(b.dataset.action==="ver") verDetalle(v.id);
-   if(b.dataset.action==="editar") abrirFormulario(v.id);
-   if(b.dataset.action==="eliminar") eliminarVehiculo(v.id);
-  }));contenedor.appendChild(card);
- }
-}
-function dashboard(){
- const n=vehiculos.length,total=vehiculos.reduce((a,v)=>a+Number(v.precio),0);
- $("totalVehiculos").textContent=n;$("valorInventario").textContent=precio(total);
- $("precioPromedio").textContent=precio(n?total/n:0);
- const conteo={};vehiculos.forEach(v=>conteo[v.marca]=(conteo[v.marca]||0)+1);
- $("totalMarcas").textContent=Object.keys(conteo).length;$("chartTotal").textContent=n;
- $("brandLegend").textContent=Object.entries(conteo).map(([m,c])=>`${m}: ${c}`).join(" · ")||"Sin información";
- const colores=["#1677ff","#39a0ff","#1551a7","#285b83","#172233"];
- let angulo=0;const partes=Object.values(conteo).map((cantidad,i)=>{const inicio=angulo;angulo+=cantidad/n*360;return `${colores[i%colores.length]} ${inicio}deg ${angulo}deg`;});
- document.querySelector(".chart-circle").style.background=n?`conic-gradient(${partes.join(',')})`:"#172233";
- const lista=$("vehiculosLista");lista.replaceChildren();
- if(!n){lista.innerHTML='<div class="loading">No hay vehículos registrados.</div>';return;}
- vehiculos.slice(0,5).forEach(v=>{const fila=document.createElement("div");fila.className="vehicle-row";fila.innerHTML=`<span class="vehicle-brand">${escapeHTML(v.marca)}</span><span class="vehicle-muted">${escapeHTML(v.modelo)}</span><span class="vehicle-muted">${escapeHTML(v.año)}</span><span class="vehicle-price">${precio(v.precio)}</span>`;fila.style.cursor="pointer";fila.addEventListener("click",()=>verDetalle(v.id));lista.appendChild(fila);});
-}
-async function cargarVehiculos(){
- const acumulados=[];let pagina=1;
- while(pagina<=100){const bloque=await api(`/vehiculos?pagina=${pagina}&limite=100`);if(!Array.isArray(bloque))throw new Error("Respuesta de inventario inesperada");acumulados.push(...bloque);if(bloque.length<100)break;pagina++;}
- vehiculos=acumulados;dashboard();renderVehiculos($("inventoryGrid"),vehiculos);
-}
-async function iniciar(){
- if(!localStorage.getItem(tokenKey)){salir();return;}
- try{
-  // /usuarios/me debe estar registrado en routes/usuarios.py
-  usuario=await api("/usuarios/me");
-  aplicarPermisos();await cargarVehiculos();$("loginModal").classList.add("hidden");irA("dashboard");
- }catch(e){console.error(e);if(localStorage.getItem(tokenKey)){salir("No se pudo validar tu usuario. Comprueba el endpoint /usuarios/me.");}}
-}
-function abrirFormulario(id=null){
- if(!esAdmin())return;
- editandoId=id;const v=vehiculos.find(x=>x.id===id);
- $("vehicleForm").reset();$("vehicleImages").value="";
- $("vehicleFormMessage").textContent="";$("vehicleFormMessage").classList.remove("success");
- $("vehicleFormTitle").textContent=v?"Editar vehículo":"Agregar vehículo";
- if(v){for(const [clave,valor] of Object.entries(v)){const input=$("vehicleForm").elements.namedItem(clave);if(input&&clave!=="imagenes")input.value=valor??"";}}
- else {$("vehicleForm").elements.namedItem("kilometraje").value=0;$("vehicleForm").elements.namedItem("color").value="No especificado";}
- mostrarImagenesExistentes(v);irA("agregar");
-}
-function mostrarImagenesExistentes(v){
- const cont=$("existingImages");cont.replaceChildren();if(!v)return;
- (v.imagenes||[]).forEach(img=>{
-  const tile=document.createElement("div");tile.className="photo-tile";
-  tile.innerHTML=`<img src="${escapeHTML(img.url)}" alt="Foto del vehículo"><div class="photo-actions"><button data-action="portada" ${img.principal?'disabled':''}>${img.principal?'Portada':'Hacer portada'}</button><button data-action="borrar">Eliminar</button></div>`;
-  tile.querySelector('[data-action="portada"]').addEventListener("click",async()=>{try{await api(`/vehiculos/${v.id}/imagenes/${img.id}/principal`,{method:"PUT"});await cargarVehiculos();mostrarImagenesExistentes(vehiculos.find(x=>x.id===v.id));toast("Portada actualizada");}catch(e){toast(e.message);}});
-  tile.querySelector('[data-action="borrar"]').addEventListener("click",async()=>{if(!confirm("¿Eliminar esta fotografía?"))return;try{await api(`/vehiculos/${v.id}/imagenes/${img.id}`,{method:"DELETE"});await cargarVehiculos();mostrarImagenesExistentes(vehiculos.find(x=>x.id===v.id));toast("Fotografía eliminada");}catch(e){toast(e.message);}});
-  cont.appendChild(tile);
- });
-}
-async function guardarVehiculo(event){
- event.preventDefault();if(!esAdmin())return;
- const form=$("vehicleForm"), boton=$("saveVehicleButton"), mensaje=$("vehicleFormMessage");
- const datos=Object.fromEntries(new FormData(form).entries());
- datos.año=Number(datos.año);datos.precio=Number(datos.precio);datos.kilometraje=Number(datos.kilometraje);datos.descripcion=datos.descripcion||null;
- const fotos=Array.from($("vehicleImages").files);
- if(fotos.some(f=>f.size>5*1024*1024||!["image/jpeg","image/png","image/webp"].includes(f.type))){mensaje.textContent="Cada fotografía debe ser JPG/PNG/WebP y pesar máximo 5 MB.";return;}
- const existentes=vehiculos.find(v=>v.id===editandoId)?.imagenes?.length||0;
- if(fotos.length+existentes>10){mensaje.textContent="Máximo 10 fotografías por vehículo.";return;}
- boton.disabled=true;mensaje.textContent="Guardando vehículo...";mensaje.classList.remove("success");
- try{
-  const idOriginal=editandoId;
-  const guardado=await api(idOriginal?`/vehiculos/${idOriginal}`:"/vehiculos",{method:idOriginal?"PUT":"POST",body:JSON.stringify(datos)});
-  let fallidas=0;
-  for(const foto of fotos){const cuerpo=new FormData();cuerpo.append("archivo",foto);try{await api(`/vehiculos/${guardado.id}/imagenes`,{method:"POST",body:cuerpo});}catch(e){fallidas++;console.error(e);}}
-  await cargarVehiculos();
-  mensaje.textContent=fallidas?`Vehículo guardado, pero ${fallidas} fotografía(s) no se pudieron subir.`:"Vehículo guardado correctamente.";
-  mensaje.classList.add("success");toast(mensaje.textContent);editandoId=null;irA("vehiculos");
- }catch(e){mensaje.textContent=e.message;}finally{boton.disabled=false;}
-}
-async function eliminarVehiculo(id){
- if(!esAdmin()||!confirm("¿Seguro que deseas eliminar este vehículo y sus fotografías? Esta acción no se puede deshacer."))return;
- try{await api(`/vehiculos/${id}`,{method:"DELETE"});await cargarVehiculos();toast("Vehículo eliminado correctamente");}catch(e){toast(e.message);}
-}
-async function verDetalle(id){
- try{
-  const v=await api(`/vehiculos/${id}`);const fotos=v.imagenes||[];
-  $("detailContent").innerHTML=`<p class="small-text">FICHA DEL VEHÍCULO</p><h2>${escapeHTML(titulo(v))}</h2><span class="state-pill ${escapeHTML(v.estado||'disponible')}">${escapeHTML(v.estado||'disponible')}</span><div class="detail-gallery">${fotos.length?fotos.map(i=>`<img src="${escapeHTML(i.url)}" alt="Fotografía de ${escapeHTML(titulo(v))}">`).join(''):'<div class="vehicle-photo-empty">Sin fotografías</div>'}</div><p><strong>${precio(v.precio)}</strong></p><p>Kilometraje: ${Number(v.kilometraje||0).toLocaleString('es-MX')} km</p><p>Color: ${escapeHTML(v.color||'No especificado')}</p><p>${escapeHTML(v.descripcion||'Sin descripción adicional.')}</p>`;
-  $("detailModal").classList.remove("hidden");
- }catch(e){toast(e.message);}
-}
-async function buscar(){
- const datos=new FormData($("searchForm"));const parametros=new URLSearchParams();
- for(const [clave,valor] of datos.entries())if(String(valor).trim())parametros.set(clave,String(valor).trim());
- try{
-  // Filtrado completo sobre los registros ya descargados para no perder resultados por paginación.
-  const marca=String(datos.get("marca")||"").toLowerCase(),modelo=String(datos.get("modelo")||"").toLowerCase();
-  const min=datos.get("precio_min"),max=datos.get("precio_max"),estado=datos.get("estado");
-  const lista=vehiculos.filter(v=>v.marca.toLowerCase().includes(marca)&&v.modelo.toLowerCase().includes(modelo)&&(!min||Number(v.precio)>=Number(min))&&(!max||Number(v.precio)<=Number(max))&&(!estado||v.estado===estado));
-  $("searchCount").textContent=`${lista.length} vehículo(s) encontrado(s)`;renderVehiculos($("searchResults"),lista);
- }catch(e){toast(e.message);}
-}
-async function cargarUsuarios(){
- const lista=$("usersList"),mensaje=$("usersMessage");lista.replaceChildren();mensaje.textContent="Cargando usuarios...";
- try{
-  const usuarios=await api("/usuarios");mensaje.textContent=`${usuarios.length} usuario(s) registrado(s)`;
-  for(const u of usuarios){
-   const fila=document.createElement("div");fila.className=`user-row ${u.activo?"":"inactive"}`;
-   const esMiCuenta=u.id===usuario?.id;
-   fila.innerHTML=`<div><strong>${escapeHTML(u.nombre)}${esMiCuenta?" (Tú)":""}</strong><p>${escapeHTML(u.email)}</p><p>${u.activo?"Cuenta activa":"Cuenta desactivada"}</p></div><div class="user-row-controls"><select aria-label="Rol de ${escapeHTML(u.nombre)}" ${esMiCuenta?"disabled":""}><option value="usuario" ${u.rol==="usuario"?"selected":""}>Usuario</option><option value="admin" ${u.rol==="admin"?"selected":""}>Administrador</option></select><button type="button" ${esMiCuenta?"disabled":""}>${u.activo?"Desactivar":"Activar"}</button></div>`;
-   const selector=fila.querySelector("select"),boton=fila.querySelector("button");
-   selector.addEventListener("change",async()=>{
-    if(!confirm(`¿Cambiar el rol de ${u.nombre} a ${selector.value}?`)){selector.value=u.rol;return;}
-    selector.disabled=true;
-    try{await api(`/usuarios/${u.id}`,{method:"PATCH",body:JSON.stringify({rol:selector.value})});toast("Rol actualizado");await cargarUsuarios();}
-    catch(e){toast(e.message);await cargarUsuarios();}
-   });
-   boton.addEventListener("click",async()=>{
-    if(!confirm(`¿${u.activo?"Desactivar":"Activar"} la cuenta de ${u.nombre}?`))return;
-    boton.disabled=true;
-    try{await api(`/usuarios/${u.id}`,{method:"PATCH",body:JSON.stringify({activo:!u.activo})});toast("Estado de cuenta actualizado");await cargarUsuarios();}
-    catch(e){toast(e.message);await cargarUsuarios();}
-   });
-   lista.appendChild(fila);
+
+async function api(ruta, opciones = {}) {
+  const actual = sesion;
+  const headers = { "X-AutoGestor-Request": "1" };
+  if (opciones.body && !(opciones.body instanceof FormData)) headers["Content-Type"] = "application/json";
+  let respuesta;
+  try {
+    respuesta = await fetch(ruta, { ...opciones, headers });
+  } catch {
+    if (actual !== sesion) throw new SolicitudObsoleta();
+    throw new Error("No se pudo conectar con el servidor. Intenta nuevamente.");
   }
- }catch(e){mensaje.textContent=`No se pudo consultar usuarios: ${e.message}`;}
+  const json = respuesta.headers.get("Content-Type")?.includes("application/json");
+  const datos = json ? await respuesta.json() : null;
+  if (actual !== sesion) throw new SolicitudObsoleta();
+  if (respuesta.status === 401 && ruta !== "/sesion") {
+    limpiarSesion(usuario ? "Tu sesión expiró. Inicia sesión nuevamente." : "");
+    throw new SolicitudObsoleta();
+  }
+  if (!respuesta.ok) {
+    const detalle = datos?.detail;
+    const mensaje = Array.isArray(detalle) ? detalle.map(e => e.msg).join(". ") : detalle;
+    throw new Error(typeof mensaje === "string" ? mensaje : "No se pudo completar la solicitud.");
+  }
+  return { datos, total: Number(respuesta.headers.get("X-Total-Count") ?? 0) };
 }
-$("userForm").addEventListener("submit",async event=>{
- event.preventDefault();if(!esAdmin())return;
- const form=event.currentTarget,boton=$("saveUserButton"),mensaje=$("userFormMessage");
- const datos=Object.fromEntries(new FormData(form).entries());boton.disabled=true;mensaje.textContent="Creando usuario...";
- try{await api("/usuarios",{method:"POST",body:JSON.stringify(datos)});form.reset();mensaje.textContent="Empleado registrado correctamente.";toast("Usuario creado");await cargarUsuarios();}
- catch(e){mensaje.textContent=e.message;}
- finally{boton.disabled=false;}
+
+function imagenSegura(valor) {
+  if (!valor) return "";
+  try {
+    const url = new URL(valor, location.origin);
+    if (url.origin === location.origin && url.pathname.startsWith("/static/uploads/vehiculos/")) {
+      return url.pathname;
+    }
+    if (url.protocol === "https:" && url.hostname === "res.cloudinary.com") return url.href;
+  } catch {}
+  return "";
+}
+
+function etiquetaFoto(url, alt, clase = "") {
+  const ruta = imagenSegura(url);
+  return ruta
+    ? '<img class="' + clase + '" loading="lazy" decoding="async" src="' + texto(ruta) + '" alt="' + texto(alt) + '">'
+    : '<div class="vehicle-photo-empty">Sin fotografía</div>';
+}
+
+function renderVehiculos(contenedor, lista) {
+  contenedor.replaceChildren();
+  for (const v of lista) {
+    const card = document.createElement("article");
+    card.className = "vehicle-card";
+    const img = v.imagenes.find(i => i.principal) || v.imagenes[0];
+    card.innerHTML = etiquetaFoto(img?.url, "Foto de " + titulo(v), "vehicle-photo")
+      + '<div class="vehicle-info"><span class="state-pill ' + texto(v.estado) + '">' + texto(v.estado)
+      + '</span><h3>' + texto(titulo(v)) + '</h3><p>' + v.kilometraje.toLocaleString("es-MX") + ' km · '
+      + texto(v.color) + '</p><strong>' + precio(v.precio) + '</strong><div class="vehicle-actions">'
+      + '<button type="button" data-action="ver">Ver detalles</button>'
+      + (usuario?.rol === "admin"
+        ? '<button type="button" data-action="editar">Editar</button><button type="button" class="danger" data-action="eliminar">Eliminar</button>'
+        : '') + '</div></div>';
+    card.querySelector('[data-action="ver"]').onclick = event => verDetalle(v.id, event.currentTarget);
+    card.querySelector('[data-action="editar"]')?.addEventListener("click", () => abrirFormulario(v.id));
+    card.querySelector('[data-action="eliminar"]')?.addEventListener("click", event => eliminarVehiculo(v.id, event.currentTarget));
+    contenedor.append(card);
+  }
+}
+
+function renderUsuarios(contenedor, lista) {
+  contenedor.replaceChildren();
+  for (const u of lista) {
+    const fila = document.createElement("div");
+    fila.className = "user-row" + (u.activo ? "" : " inactive");
+    const propia = u.id === usuario?.id;
+    fila.innerHTML = '<div><strong>' + texto(u.nombre) + (propia ? ' (Tú)' : '') + '</strong><p>'
+      + texto(u.email) + '</p><p>' + (u.activo ? "Cuenta activa" : "Cuenta desactivada")
+      + '</p></div><div class="user-row-controls"><select aria-label="Rol de ' + texto(u.nombre)
+      + '"><option value="usuario">Usuario</option><option value="admin">Administrador</option></select>'
+      + '<button type="button">' + (u.activo ? "Desactivar" : "Activar") + '</button></div>';
+    const selector = fila.querySelector("select");
+    const boton = fila.querySelector("button");
+    selector.value = u.rol;
+    selector.disabled = boton.disabled = propia;
+    async function guardar(cambios) {
+      selector.disabled = boton.disabled = true;
+      try {
+        await api("/usuarios/" + u.id, { method: "PATCH", body: JSON.stringify(cambios) });
+        toast("Usuario actualizado.");
+        await cargarPagina("usuarios");
+      } catch (error) {
+        selector.value = u.rol;
+        mostrarError(error);
+      } finally {
+        selector.disabled = boton.disabled = propia;
+      }
+    }
+    selector.onchange = () => {
+      if (confirm("¿Cambiar el rol de " + u.nombre + "?")) guardar({ rol: selector.value });
+      else selector.value = u.rol;
+    };
+    boton.onclick = () => {
+      if (confirm((u.activo ? "¿Desactivar " : "¿Activar ") + u.nombre + "?")) guardar({ activo: !u.activo });
+    };
+    contenedor.append(fila);
+  }
+}
+
+async function cargarPagina(vista, pagina = paginas[vista] ?? 1) {
+  const config = vistas[vista];
+  const indice = solicitudes[vista] = (solicitudes[vista] ?? 0) + 1;
+  const filtros = new URLSearchParams({ pagina, limite: config.limite });
+  if (vista === "buscar") {
+    for (const [campo, valor] of new FormData($("searchForm"))) {
+      if (valor.trim()) filtros.set(campo, valor.trim());
+    }
+  }
+  const lista = $(config.lista);
+  const mensaje = $(config.mensaje);
+  const controles = $("pagination-" + vista);
+  mensaje.textContent = "Cargando…";
+  lista.setAttribute("aria-busy", "true");
+  controles.classList.add("hidden");
+  try {
+    const { datos, total } = await api(config.ruta + "?" + filtros);
+    if (indice !== solicitudes[vista]) return;
+    const ultima = Math.max(1, Math.ceil(total / config.limite));
+    if (pagina > ultima) return cargarPagina(vista, ultima);
+    paginas[vista] = pagina;
+    mensaje.textContent = total === 0 ? "Sin resultados." : total + (vista === "usuarios" ? " cuenta(s)" : " vehículo(s)");
+    (vista === "usuarios" ? renderUsuarios : renderVehiculos)(lista, datos);
+    controles.classList.toggle("hidden", ultima <= 1);
+    controles.querySelector("span").textContent = "Página " + pagina + " de " + ultima;
+    const [anterior, siguiente] = controles.querySelectorAll("button");
+    anterior.disabled = pagina === 1;
+    siguiente.disabled = pagina === ultima;
+    anterior.onclick = () => cargarPagina(vista, pagina - 1);
+    siguiente.onclick = () => cargarPagina(vista, pagina + 1);
+  } catch (error) {
+    if (indice === solicitudes[vista] && !(error instanceof SolicitudObsoleta)) {
+      lista.replaceChildren();
+      mensaje.textContent = error.message;
+    }
+  } finally {
+    if (indice === solicitudes[vista]) lista.removeAttribute("aria-busy");
+  }
+}
+
+async function cargarDashboard() {
+  const mensaje = $("dashboardMessage");
+  const estado = $("serverStatusText");
+  mensaje.textContent = "Cargando estadísticas…";
+  try {
+    const { datos } = await api("/vehiculos/estadisticas");
+    mensaje.textContent = "";
+    estado.textContent = "Sistema conectado";
+    estado.parentElement.dataset.ready = "true";
+    $("totalVehiculos").textContent = datos.total;
+    $("valorInventario").textContent = precio(datos.valor);
+    $("precioPromedio").textContent = precio(datos.precio_promedio);
+    $("totalMarcas").textContent = datos.marcas.length;
+    $("chartTotal").textContent = datos.total;
+    $("brandLegend").textContent = datos.marcas.map(m => m.marca + ": " + m.cantidad).join(" · ") || "Sin información";
+    const colores = ["#1677ff", "#39a0ff", "#1551a7", "#285b83", "#172233"];
+    let angulo = 0;
+    const partes = datos.marcas.map((marca, i) => {
+      const inicio = angulo;
+      angulo += marca.cantidad / datos.total * 360;
+      return colores[i % colores.length] + " " + inicio + "deg " + angulo + "deg";
+    });
+    document.querySelector(".chart-circle").style.background =
+      partes.length ? "conic-gradient(" + partes.join(",") + ")" : "#172233";
+    $("vehiculosLista").replaceChildren();
+    for (const v of datos.recientes) {
+      const boton = document.createElement("button");
+      boton.type = "button";
+      boton.className = "vehicle-row";
+      boton.innerHTML = '<span class="vehicle-brand">' + texto(v.marca) + '</span><span class="vehicle-muted">'
+        + texto(v.modelo) + '</span><span class="vehicle-muted">' + v.año + '</span><span class="vehicle-price">'
+        + precio(v.precio) + '</span>';
+      boton.onclick = () => verDetalle(v.id, boton);
+      $("vehiculosLista").append(boton);
+    }
+  } catch (error) {
+    if (!(error instanceof SolicitudObsoleta)) {
+      mensaje.textContent = error.message;
+      estado.textContent = "Conexión sin verificar";
+      estado.parentElement.dataset.ready = "false";
+    }
+  }
+}
+
+function irA(destino) {
+  if (!usuario || (["agregar", "usuarios"].includes(destino) && usuario.rol !== "admin")) return;
+  seccion = destino;
+  document.querySelectorAll(".page-section").forEach(el => el.classList.toggle("hidden", el.id !== "section-" + destino));
+  document.querySelectorAll(".nav-item[data-section]").forEach(el => {
+    el.classList.toggle("active", el.dataset.section === destino);
+    if (el.dataset.section === destino) el.setAttribute("aria-current", "page");
+    else el.removeAttribute("aria-current");
+  });
+  document.querySelector(".topbar h1").textContent = nombres[destino];
+  if (destino === "dashboard") cargarDashboard();
+  if (vistas[destino]) cargarPagina(destino);
+  window.scrollTo({ top: 0 });
+}
+
+async function iniciar() {
+  try {
+    usuario = (await api("/usuarios/me")).datos;
+    aplicarPermisos();
+    $("loginModal").classList.add("hidden");
+    $("appShell").classList.remove("hidden");
+    irA("dashboard");
+  } catch (error) {
+    if (!(error instanceof SolicitudObsoleta)) $("loginError").textContent = error.message;
+  }
+}
+
+async function abrirFormulario(id = null) {
+  if (usuario?.rol !== "admin") return;
+  const form = $("vehicleForm");
+  const boton = $("saveVehicleButton");
+  const mensaje = $("vehicleFormMessage");
+  editando = null;
+  form.reset();
+  boton.disabled = Boolean(id);
+  mensaje.textContent = id ? "Cargando vehículo…" : "";
+  $("existingImages").replaceChildren();
+  $("vehicleFormTitle").textContent = id ? "Editar vehículo" : "Agregar vehículo";
+  irA("agregar");
+  const actual = solicitudes.formulario = (solicitudes.formulario ?? 0) + 1;
+  if (!id) return;
+  try {
+    const { datos } = await api("/vehiculos/" + id);
+    if (actual !== solicitudes.formulario) return;
+    editando = datos;
+    for (const [campo, valor] of Object.entries(datos)) {
+      const input = form.elements.namedItem(campo);
+      if (input) input.value = valor ?? "";
+    }
+    mostrarFotos();
+    mensaje.textContent = "";
+    boton.disabled = false;
+  } catch (error) {
+    if (actual === solicitudes.formulario && !(error instanceof SolicitudObsoleta)) mensaje.textContent = error.message;
+  }
+}
+
+function mostrarFotos() {
+  const cont = $("existingImages");
+  cont.replaceChildren();
+  for (const img of editando.imagenes) {
+    const tile = document.createElement("div");
+    tile.className = "photo-tile";
+    tile.innerHTML = etiquetaFoto(img.url, "Foto del vehículo")
+      + '<div class="photo-actions"><button type="button" data-action="portada">Hacer portada</button>'
+      + '<button type="button" data-action="borrar">Eliminar</button></div>';
+    const portada = tile.querySelector('[data-action="portada"]');
+    portada.disabled = img.principal;
+    if (img.principal) portada.textContent = "Portada";
+    const borrar = tile.querySelector('[data-action="borrar"]');
+    const base = "/vehiculos/" + editando.id + "/imagenes/" + img.id;
+    async function modificar(ruta, metodo) {
+      portada.disabled = borrar.disabled = true;
+      const id = editando.id;
+      try {
+        await api(ruta, { method: metodo });
+        const { datos } = await api("/vehiculos/" + id);
+        if (editando?.id === id) { editando = datos; mostrarFotos(); }
+      } catch (error) {
+        mostrarError(error);
+      } finally {
+        portada.disabled = img.principal;
+        borrar.disabled = false;
+      }
+    }
+    portada.onclick = () => modificar(base + "/principal", "PUT");
+    borrar.onclick = () => { if (confirm("¿Eliminar esta fotografía?")) modificar(base, "DELETE"); };
+    cont.append(tile);
+  }
+}
+
+async function guardarVehiculo(event) {
+  event.preventDefault();
+  const boton = $("saveVehicleButton");
+  if (boton.disabled || usuario?.rol !== "admin") return;
+  const mensaje = $("vehicleFormMessage");
+  const datos = Object.fromEntries(new FormData(event.currentTarget));
+  datos.año = Number(datos.año);
+  datos.kilometraje = Number(datos.kilometraje);
+  datos.descripcion ||= null;
+  const fotos = Array.from($("vehicleImages").files);
+  if (fotos.some(foto => foto.size > 5 * 1024 * 1024) || fotos.length + (editando?.imagenes.length ?? 0) > 10) {
+    mensaje.textContent = "Adjunta hasta 10 fotografías por vehículo, de máximo 5 MB cada una.";
+    return;
+  }
+  boton.disabled = true;
+  mensaje.textContent = "Guardando…";
+  try {
+    const id = editando?.id;
+    const { datos: guardado } = await api(id ? "/vehiculos/" + id : "/vehiculos", {
+      method: id ? "PUT" : "POST", body: JSON.stringify(datos),
+    });
+    let fallidas = 0;
+    for (const foto of fotos) {
+      const body = new FormData();
+      body.append("archivo", foto);
+      try { await api("/vehiculos/" + guardado.id + "/imagenes", { method: "POST", body }); }
+      catch (error) {
+        if (error instanceof SolicitudObsoleta) throw error;
+        fallidas++;
+      }
+    }
+    editando = null;
+    toast(fallidas ? "Vehículo guardado. " + fallidas + " foto(s) pendientes de subir." : "Vehículo guardado.");
+    if (seccion === "agregar") irA("vehiculos");
+  } catch (error) {
+    if (!(error instanceof SolicitudObsoleta)) mensaje.textContent = error.message;
+  } finally {
+    boton.disabled = false;
+  }
+}
+
+async function eliminarVehiculo(id, boton) {
+  if (!confirm("¿Eliminar el vehículo y sus fotografías?")) return;
+  boton.disabled = true;
+  try {
+    await api("/vehiculos/" + id, { method: "DELETE" });
+    toast("Vehículo eliminado.");
+    if (vistas[seccion]) await cargarPagina(seccion);
+  } catch (error) {
+    mostrarError(error);
+  } finally {
+    boton.disabled = false;
+  }
+}
+
+async function verDetalle(id, origen) {
+  try {
+    const { datos: v } = await api("/vehiculos/" + id);
+    $("detailContent").innerHTML = '<h2>' + texto(titulo(v)) + '</h2><span class="state-pill ' + texto(v.estado)
+      + '">' + texto(v.estado) + '</span><div class="detail-gallery">'
+      + (v.imagenes.length ? v.imagenes.map(img => etiquetaFoto(img.url, "Foto de " + titulo(v))).join("")
+        : '<div class="vehicle-photo-empty">Sin fotografías</div>')
+      + '</div><p><strong>' + precio(v.precio) + '</strong></p><p>Kilometraje: '
+      + v.kilometraje.toLocaleString("es-MX") + ' km</p><p>Color: ' + texto(v.color)
+      + '</p><p>' + texto(v.descripcion || "Sin descripción adicional.") + '</p>';
+    focoDetalle = origen;
+    $("detailModal").classList.remove("hidden");
+    $("closeDetail").focus();
+  } catch (error) {
+    mostrarError(error);
+  }
+}
+
+function cerrarDetalle() {
+  $("detailModal").classList.add("hidden");
+  focoDetalle?.focus();
+}
+
+$("userForm").addEventListener("submit", async event => {
+  event.preventDefault();
+  const boton = $("saveUserButton");
+  if (boton.disabled || usuario?.rol !== "admin") return;
+  const form = event.currentTarget;
+  const mensaje = $("userFormMessage");
+  boton.disabled = true;
+  mensaje.textContent = "Creando usuario…";
+  try {
+    const body = JSON.stringify(Object.fromEntries(new FormData(form)));
+    await api("/usuarios", { method: "POST", body });
+    form.reset();
+    mensaje.textContent = "Usuario registrado.";
+    await cargarPagina("usuarios");
+  } catch (error) {
+    if (!(error instanceof SolicitudObsoleta)) mensaje.textContent = error.message;
+  } finally {
+    boton.disabled = false;
+  }
 });
 
-$("loginForm").addEventListener("submit",async event=>{
- event.preventDefault();$("loginError").textContent="";
- const credenciales={email:$("loginEmail").value,contraseña:$("loginPassword").value};
- try{
-  const r=await fetch("/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(credenciales)});const datos=await r.json();
-  if(!r.ok||!datos.access_token)throw new Error("Correo o contraseña incorrectos.");
-  localStorage.setItem(tokenKey,datos.access_token);await iniciar();
- }catch(e){$("loginError").textContent=e.message;}
+$("loginForm").addEventListener("submit", async event => {
+  event.preventDefault();
+  const boton = event.currentTarget.querySelector('[type="submit"]');
+  if (boton.disabled) return;
+  boton.disabled = true;
+  $("loginError").textContent = "";
+  try {
+    const credenciales = { email: $("loginEmail").value, contraseña: $("loginPassword").value };
+    $("loginPassword").value = "";
+    await api("/sesion", { method: "POST", body: JSON.stringify(credenciales) });
+    try { sessionStorage.removeItem("autogestor_cierre_pendiente"); } catch {}
+    await iniciar();
+  } catch (error) {
+    if (!(error instanceof SolicitudObsoleta)) $("loginError").textContent = error.message;
+  } finally {
+    boton.disabled = false;
+  }
 });
-$("logoutButton").addEventListener("click",()=>salir());
-document.querySelectorAll(".nav-item[data-section]").forEach(a=>a.addEventListener("click",e=>{e.preventDefault();if(a.dataset.section==="agregar")abrirFormulario();else irA(a.dataset.section);}));
-[["verVehiculosButton","vehiculos"],["verTodosButton","vehiculos"]].forEach(([id,s])=>$(id).addEventListener("click",()=>irA(s)));
-$("agregarVehiculoButton").addEventListener("click",()=>abrirFormulario());
-$("nuevoDesdeInventario").addEventListener("click",()=>abrirFormulario());
-$("cancelVehicleForm").addEventListener("click",()=>irA("vehiculos"));
-$("vehicleForm").addEventListener("submit",guardarVehiculo);
-$("searchForm").addEventListener("submit",e=>{e.preventDefault();buscar();});
-$("clearSearch").addEventListener("click",()=>{$("searchForm").reset();buscar();});
-$("closeDetail").addEventListener("click",()=>$("detailModal").classList.add("hidden"));
-$("detailModal").addEventListener("click",e=>{if(e.target===$("detailModal"))$("detailModal").classList.add("hidden");});
-document.addEventListener("keydown",e=>{if(e.key==="Escape")$("detailModal").classList.add("hidden");});
-iniciar();
+
+async function cerrarSesion() {
+  limpiarSesion();
+  const boton = $("loginForm").querySelector('[type="submit"]');
+  boton.disabled = true;
+  try {
+    await api("/logout", { method: "POST" });
+  } catch (error) {
+    if (!(error instanceof SolicitudObsoleta)) {
+      try { sessionStorage.setItem("autogestor_cierre_pendiente", "1"); } catch {}
+      $("loginError").textContent = "Se limpió la pantalla. El servidor no confirmó el cierre. Vuelve a intentar.";
+      $("retryLogout").classList.remove("hidden");
+      return;
+    }
+  } finally {
+    boton.disabled = false;
+  }
+  try { sessionStorage.removeItem("autogestor_cierre_pendiente"); } catch {}
+}
+$("logoutButton").onclick = cerrarSesion;
+$("retryLogout").onclick = cerrarSesion;
+
+for (const enlace of document.querySelectorAll(".nav-item[data-section]")) {
+  const destino = enlace.dataset.section;
+  enlace.setAttribute("aria-label", nombres[destino]);
+  enlace.addEventListener("click", event => {
+    event.preventDefault();
+    if (destino === "agregar") abrirFormulario();
+    else irA(destino);
+  });
+}
+for (const id of ["verVehiculosButton", "verTodosButton", "cancelVehicleForm"]) $(id).onclick = () => irA("vehiculos");
+for (const id of ["agregarVehiculoButton", "nuevoDesdeInventario"]) $(id).onclick = () => abrirFormulario();
+$("vehicleForm").addEventListener("submit", guardarVehiculo);
+$("searchForm").addEventListener("submit", event => { event.preventDefault(); cargarPagina("buscar", 1); });
+$("clearSearch").onclick = () => { $("searchForm").reset(); cargarPagina("buscar", 1); };
+$("closeDetail").onclick = cerrarDetalle;
+$("detailModal").onclick = event => { if (event.target === $("detailModal")) cerrarDetalle(); };
+$("detailModal").addEventListener("keydown", event => {
+  if (event.key === "Escape") cerrarDetalle();
+  if (event.key === "Tab") { event.preventDefault(); $("closeDetail").focus(); }
+});
+
+limpiarSesion();
+let cierrePendiente = false;
+try { cierrePendiente = sessionStorage.getItem("autogestor_cierre_pendiente") === "1"; } catch {}
+if (!cierrePendiente) iniciar();
+else {
+  $("loginError").textContent = "Queda pendiente confirmar el cierre con el servidor.";
+  $("retryLogout").classList.remove("hidden");
+}
