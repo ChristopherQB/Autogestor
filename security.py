@@ -1,52 +1,108 @@
-import os
-from datetime import datetime, timedelta, timezone
-import jwt
-from jwt.exceptions import InvalidTokenError
-from dotenv import load_dotenv
-from fastapi import Depends, HTTPException
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from pwdlib import PasswordHash
-from sqlalchemy.orm import Session
-from database import get_db
-import models
+from datetime import datetime, timezone
+from uuid import uuid4
 
-load_dotenv()
-SECRET_KEY = os.getenv("SECRET_KEY")
-if not SECRET_KEY:
-    raise RuntimeError("No se encontró SECRET_KEY en .env")
+import jwt
+from fastapi import Depends, HTTPException, Request
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from jwt.exceptions import InvalidTokenError
+from pwdlib import PasswordHash
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session
+
+import models
+from config import COOKIE_SESION, SECRET_KEY
+from database import get_db
+
+if not SECRET_KEY or len(SECRET_KEY.encode()) < 32:
+    raise RuntimeError("Configura SECRET_KEY con al menos 32 bytes aleatorios")
+
 ALGORITHM = "HS256"
+ISSUER = "autogestor"
+DURACION_SESION = 30 * 60
 password_hash = PasswordHash.recommended()
 security = HTTPBearer(auto_error=False)
 
-def hash_password(password):
+
+def hash_password(password: str) -> str:
     return password_hash.hash(password)
 
-def verify_password(password, hashed_password):
+
+def verify_password(password: str, hashed_password: str) -> bool:
     return password_hash.verify(password, hashed_password)
 
-def crear_token(data, minutos_expiracion=30):
-    datos = data.copy()
-    datos["exp"] = datetime.now(timezone.utc) + timedelta(minutes=minutos_expiracion)
-    return jwt.encode(datos, SECRET_KEY, algorithm=ALGORITHM)
 
-def obtener_usuario_actual(credentials: HTTPAuthorizationCredentials = Depends(security), db: Session = Depends(get_db)):
-    if credentials is None:
-        raise HTTPException(status_code=401, detail="Debes iniciar sesión", headers={"WWW-Authenticate": "Bearer"})
+def ahora() -> int:
+    return int(datetime.now(timezone.utc).timestamp())
+
+
+def crear_sesion(db: Session, usuario_id: int) -> str:
+    inicio = ahora()
+    expira = inicio + DURACION_SESION
+    sesion_id = str(uuid4())
+    token = jwt.encode(
+        {"iss": ISSUER, "sub": str(usuario_id), "iat": inicio, "exp": expira, "jti": sesion_id},
+        SECRET_KEY,
+        algorithm=ALGORITHM,
+    )
+    db.execute(delete(models.Sesion).where(models.Sesion.expira <= inicio))
+    db.add(models.Sesion(id=sesion_id, usuario_id=usuario_id, expira=expira))
+    db.commit()
+    return token
+
+
+def exigir_peticion_web(request: Request) -> None:
+    if request.headers.get("X-AutoGestor-Request") != "1":
+        raise HTTPException(403, "Solicitud web sin encabezado de verificación")
+
+
+def obtener_usuario_actual(
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None = Depends(security),
+    db: Session = Depends(get_db),
+) -> dict:
+    token = credentials.credentials if credentials else request.cookies.get(COOKIE_SESION)
+    error = HTTPException(401, "Sesión inválida o expirada", headers={"WWW-Authenticate": "Bearer"})
+    if not token:
+        raise error
+    if not credentials and request.method not in {"GET", "HEAD", "OPTIONS"}:
+        exigir_peticion_web(request)
     try:
-        datos = jwt.decode(credentials.credentials, SECRET_KEY, algorithms=[ALGORITHM])
-        email = datos.get("sub")
-        if not isinstance(email, str) or not email:
-            raise InvalidTokenError("Token sin usuario")
-    except InvalidTokenError:
-        raise HTTPException(status_code=401, detail="Token inválido o expirado", headers={"WWW-Authenticate": "Bearer"})
-    usuario = db.query(models.Usuario).filter(models.Usuario.email == email).first()
-    if usuario is None or not usuario.activo:
-        raise HTTPException(status_code=401, detail="Cuenta inexistente o desactivada")
-    # Mantiene la interfaz del diccionario que ya consumen routes/vehiculos.py.
-    # El rol siempre proviene de PostgreSQL, no del JWT antiguo.
-    return {"sub": usuario.email, "rol": usuario.rol, "id": usuario.id, "nombre": usuario.nombre}
+        datos = jwt.decode(
+            token,
+            SECRET_KEY,
+            algorithms=[ALGORITHM],
+            issuer=ISSUER,
+            options={"require": ["iss", "sub", "iat", "exp", "jti"]},
+        )
+        usuario_id = int(datos["sub"])
+        if not 1 <= usuario_id <= 2_147_483_647:
+            raise ValueError
+    except (InvalidTokenError, ValueError):
+        raise error from None
 
-def verificar_admin(usuario_actual: dict = Depends(obtener_usuario_actual)):
+    usuario = db.scalar(
+        select(models.Usuario)
+        .join(models.Sesion, models.Sesion.usuario_id == models.Usuario.id)
+        .where(
+            models.Sesion.id == datos["jti"],
+            models.Sesion.expira > ahora(),
+            models.Usuario.id == usuario_id,
+            models.Usuario.activo.is_(True),
+        )
+    )
+    if usuario is None:
+        raise error
+    return {
+        "sub": usuario.email,
+        "email": usuario.email,
+        "rol": usuario.rol,
+        "id": usuario.id,
+        "nombre": usuario.nombre,
+        "sesion_id": datos["jti"],
+    }
+
+
+def verificar_admin(usuario_actual: dict = Depends(obtener_usuario_actual)) -> dict:
     if usuario_actual["rol"] != "admin":
-        raise HTTPException(status_code=403, detail="No tienes permisos para realizar esta acción")
+        raise HTTPException(403, "No tienes permisos para realizar esta acción")
     return usuario_actual

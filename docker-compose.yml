@@ -1,4 +1,3 @@
-
 services:
   db:
     image: postgres:18-alpine
@@ -19,24 +18,30 @@ services:
     build: .
     restart: unless-stopped
     ports:
-      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:${APP_PORT:-8000}:8000"
     environment:
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-autogestor}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-backend}
+      POSTGRES_HOST: db
+      POSTGRES_DB: ${POSTGRES_DB:-backend}
+      POSTGRES_USER: ${POSTGRES_USER:-autogestor}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Configura POSTGRES_PASSWORD en .env.docker}
       SECRET_KEY: ${SECRET_KEY:?Configura SECRET_KEY en .env.docker}
-
-      #almacenamiento de imagenes
-
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
       IMAGE_STORAGE: ${IMAGE_STORAGE:-local}
       CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}
       CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:-}
-      CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:-} 
-
+      CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:-}
     volumes:
       - vehicle_uploads:/app/static/uploads/vehiculos
     depends_on:
       db:
         condition: service_healthy
-    
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+
 volumes:
   postgres_data_18:
   vehicle_uploads:

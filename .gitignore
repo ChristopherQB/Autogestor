@@ -33,3 +33,10 @@ Thumbs.db
 
 # Logs
 *.log
+.coverage
+coverage.xml
+htmlcov/
+.ruff_cache/
+crear_admin_neon.py
+test-results/
+playwright-report/

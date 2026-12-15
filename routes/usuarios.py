@@ -1,135 +1,93 @@
-from fastapi import APIRouter, Depends, HTTPException
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from sqlalchemy import delete
 from sqlalchemy.orm import Session
-from pydantic import BaseModel, EmailStr
-from typing import Literal
 
+from config import COOKIE_SECURE, COOKIE_SESION
 from database import get_db
-from security import obtener_usuario_actual, verificar_admin
-from schemas.usuarios import UsuarioCreate, UsuarioResponse
-from services import usuarios as usuarios_service
+from models import Sesion
 from Repository import usuarios as usuarios_repository
+from schemas.usuarios import (
+    LoginRequest,
+    PerfilResponse,
+    TokenResponse,
+    UsuarioActualizar,
+    UsuarioCreate,
+    UsuarioResponse,
+)
+from security import DURACION_SESION, exigir_peticion_web, obtener_usuario_actual, verificar_admin
+from services import usuarios as usuarios_service
 
-router = APIRouter()
+router = APIRouter(tags=["Usuarios y sesiones"])
+Db = Annotated[Session, Depends(get_db)]
+Admin = Annotated[dict, Depends(verificar_admin)]
+Identidad = Annotated[dict, Depends(obtener_usuario_actual)]
 
 
-class LoginRequest(BaseModel):
-    email: EmailStr
-    contraseña: str
+@router.post("/login", response_model=TokenResponse, summary="Obtener un token para clientes API")
+def iniciar_sesion(datos: LoginRequest, request: Request, db: Db):
+    cliente = request.client.host if request.client else "desconocido"
+    token = usuarios_service.iniciar_sesion(db, datos.email, datos.contraseña, cliente)
+    return TokenResponse(access_token=token)
 
 
-class UsuarioUpdate(BaseModel):
-    rol: Literal["admin", "usuario"] | None = None
-    activo: bool | None = None
-
-
-@router.post("/login")
-def iniciar_sesion(
-    datos: LoginRequest,
-    db: Session = Depends(get_db)
-):
-    token = usuarios_service.iniciar_sesion(
-        db,
-        datos.email,
-        datos.contraseña
+@router.post("/sesion", status_code=204, dependencies=[Depends(exigir_peticion_web)])
+def iniciar_sesion_web(datos: LoginRequest, request: Request, db: Db):
+    cliente = request.client.host if request.client else "desconocido"
+    token = usuarios_service.iniciar_sesion(db, datos.email, datos.contraseña, cliente)
+    respuesta = Response(status_code=204)
+    respuesta.set_cookie(
+        COOKIE_SESION,
+        token,
+        max_age=DURACION_SESION,
+        httponly=True,
+        secure=COOKIE_SECURE,
+        samesite="strict",
     )
-
-    if not token:
-        raise HTTPException(
-            status_code=401,
-            detail="Credenciales incorrectas"
-        )
-
-    return {
-        "access_token": token,
-        "token_type": "bearer"
-    }
+    return respuesta
 
 
-@router.get("/usuarios/me")
-def obtener_perfil(
-    usuario_actual: dict = Depends(obtener_usuario_actual)
-):
+@router.post("/logout", status_code=204)
+def cerrar_sesion(usuario_actual: Identidad, db: Db):
+    db.execute(delete(Sesion).where(Sesion.id == usuario_actual["sesion_id"]))
+    db.commit()
+    respuesta = Response(status_code=204)
+    respuesta.delete_cookie(COOKIE_SESION, httponly=True, secure=COOKIE_SECURE, samesite="strict")
+    return respuesta
+
+
+@router.get("/usuarios/me", response_model=PerfilResponse)
+def obtener_perfil(usuario_actual: Identidad):
     return usuario_actual
 
 
-@router.get("/usuarios")
+@router.get("/usuarios", response_model=list[UsuarioResponse])
 def listar_usuarios(
-    db: Session = Depends(get_db),
-    admin: dict = Depends(verificar_admin)
+    response: Response,
+    db: Db,
+    admin: Admin,
+    pagina: int = Query(1, ge=1, le=1_000_000),
+    limite: int = Query(20, ge=1, le=100),
 ):
-    return usuarios_repository.listar_usuarios(db)
+    usuarios, total = usuarios_repository.listar_usuarios(db, pagina, limite)
+    response.headers["X-Total-Count"] = str(total)
+    return usuarios
 
 
-@router.post(
-    "/usuarios",
-    response_model=UsuarioResponse,
-    status_code=201
-)
-def crear_usuario(
-    usuario: UsuarioCreate,
-    db: Session = Depends(get_db),
-    admin: dict = Depends(verificar_admin)
-):
+@router.post("/usuarios", response_model=UsuarioResponse, status_code=201)
+def crear_usuario(usuario: UsuarioCreate, db: Db, admin: Admin):
     nuevo_usuario = usuarios_service.crear_usuario(db, usuario)
-
     if not nuevo_usuario:
-        raise HTTPException(
-            status_code=400,
-            detail="El correo ya está registrado"
-        )
-
+        raise HTTPException(409, "El correo ya está registrado")
     return nuevo_usuario
 
 
-@router.patch("/usuarios/{usuario_id}")
-def actualizar_usuario(
-    usuario_id: int,
-    cambios: UsuarioUpdate,
-    db: Session = Depends(get_db),
-    admin: dict = Depends(verificar_admin)
-):
-    usuario = usuarios_repository.obtener_usuario_por_id(
+@router.patch("/usuarios/{usuario_id}", response_model=UsuarioResponse)
+def actualizar_usuario(usuario_id: int, cambios: UsuarioActualizar, db: Db, admin: Admin):
+    return usuarios_service.actualizar_usuario(
         db,
-        usuario_id
-    )
-
-    if not usuario:
-        raise HTTPException(
-            status_code=404,
-            detail="Usuario no encontrado"
-        )
-
-    datos = cambios.model_dump(exclude_unset=True)
-
-    if not datos:
-        raise HTTPException(
-            status_code=400,
-            detail="No se enviaron cambios"
-        )
-
-    if any(valor is None for valor in datos.values()):
-        raise HTTPException(
-            status_code=422,
-            detail="Los campos no pueden ser nulos"
-        )
-
-    # No permitir que el administrador modifique
-    # su propio rol o desactive su cuenta.
-    if usuario.email == admin.get("sub"):
-        if datos.get("activo") is False:
-            raise HTTPException(
-                status_code=403,
-                detail="No puedes desactivar tu propia cuenta"
-            )
-
-        if "rol" in datos and datos["rol"] != "admin":
-            raise HTTPException(
-                status_code=403,
-                detail="No puedes quitarte el rol de administrador"
-            )
-
-    return usuarios_repository.actualizar_usuario(
-        db,
-        usuario,
-        datos
+        usuario_id,
+        cambios.model_dump(exclude_unset=True),
+        admin["id"],
     )

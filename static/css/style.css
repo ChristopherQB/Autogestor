@@ -3393,3 +3393,37 @@ a {
 .user-row-controls button:disabled,.user-row-controls select:disabled{opacity:.5;cursor:not-allowed;}
 .user-row.inactive{opacity:.55;}
 @media(max-width:760px){.user-form-grid{grid-template-columns:1fr;}}
+
+.app.hidden {
+  display: none;
+}
+
+.pagination {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .75rem;
+  align-items: center;
+  justify-content: center;
+  margin: 1rem 0;
+}
+
+.pagination.hidden {
+  display: none;
+}
+
+.status[data-ready="false"] > span:first-child {
+  background: #de8660;
+}
+
+button.vehicle-row {
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid #4c9fff;
+  outline-offset: 2px;
+}

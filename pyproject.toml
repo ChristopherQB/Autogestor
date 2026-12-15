@@ -1,0 +1,15 @@
+[tool.ruff]
+target-version = "py313"
+line-length = 110
+extend-exclude = ["crear_admin_neon.py"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["postgres: requiere una base PostgreSQL aislada para verificaciones de integración"]
+
+[tool.coverage.run]
+branch = true
+source = ["Repository", "routes", "schemas", "services", "config", "database", "main", "models", "security"]
