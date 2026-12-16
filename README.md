@@ -9,9 +9,9 @@ AutoGestor centraliza el inventario de vehículos de un negocio. El equipo puede
 
 *AutoGestor is a vehicle inventory web application built with FastAPI and PostgreSQL. It provides role-based access, searchable inventory, image management, and automated tests.*
 
-[Demostración publicada](https://autogestor-lkyy.onrender.com/) · [Swagger de la demostración](https://autogestor-lkyy.onrender.com/docs) · [Auditoría técnica](docs/AUDITORIA_TECNICA.md)
+[Abrir AutoGestor en Render](https://autogestor-lkvy.onrender.com/) · [Ver la API en Swagger](https://autogestor-lkvy.onrender.com/docs)
 
-La demostración y el badge corresponden a la versión publicada. Las capturas muestran esta versión local con datos ficticios. La interfaz requiere una cuenta y el servidor de demostración puede tardar en responder al reactivarse.
+AutoGestor está desplegado en **Render**, con **Neon** para la base de datos PostgreSQL y **Cloudinary** para las fotos. La primera visita puede tardar alrededor de un minuto si Render está reactivando el servicio. Para consultar el inventario se requiere una cuenta. Las capturas se tomaron en local con datos ficticios.
 
 ## Capturas
 
@@ -170,7 +170,7 @@ Para verificar migraciones y concurrencia, configura `AUTOGESTOR_TEST_DATABASE_U
 python -m pytest -q --cov --cov-report=term-missing
 ```
 
-La verificación local dio **27 pruebas aprobadas en PostgreSQL 18 y 90 % de cobertura** del backend, con ramas incluidas. SQLite aprobó 25 pruebas y omitió dos que requieren PostgreSQL. GitHub Actions ejecuta las comprobaciones en PR y cambios a `main`. El badge muestra el estado del workflow publicado en esa rama. [Resultados locales de la auditoría](docs/AUDITORIA_TECNICA.md#verificación)
+La verificación local dio **27 pruebas aprobadas en PostgreSQL 18 y 90 % de cobertura** del backend, con ramas incluidas. SQLite aprobó 25 pruebas y omitió dos que requieren PostgreSQL. GitHub Actions ejecuta las comprobaciones en PR y cambios a `main`. El badge muestra el estado del workflow publicado en esa rama. [Pruebas y revisión técnica](docs/AUDITORIA_TECNICA.md#verificación)
 
 ## Migraciones y Render
 
