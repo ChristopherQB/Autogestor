@@ -39,7 +39,7 @@ class Vehiculo(Base):
     color = Column(String(50), nullable=False, default="No especificado")
     descripcion = Column(Text, nullable=True)
     estado = Column(String(20), nullable=False, default="disponible")
-    publicado = Column(Boolean, nullable=False, default=False, server_default="false")
+    publicado = Column(Boolean, nullable=False, default=False, server_default=text("false"))
     usuario_id = Column(Integer, ForeignKey("usuarios.id"), nullable=False)
     creado_en = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
     actualizado_en = Column(
