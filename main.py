@@ -11,7 +11,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from config import UPLOAD_DIR
 from database import SessionLocal
-from routes import usuarios, vehiculos
+from routes import demo, usuarios, vehiculos
 
 app = FastAPI(
     title="AutoGestor API",
@@ -80,6 +80,7 @@ app.mount("/static/uploads/vehiculos", StaticFiles(directory=UPLOAD_DIR), name="
 app.mount("/static", StaticFiles(directory="static"), name="static")
 app.include_router(usuarios.router)
 app.include_router(vehiculos.router)
+app.include_router(demo.router)
 
 
 @app.get("/", include_in_schema=False)

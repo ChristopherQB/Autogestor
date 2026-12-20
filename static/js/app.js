@@ -38,7 +38,11 @@ function aplicarPermisos() {
   document.querySelectorAll("button.admin-only,.nav-item.admin-only,[data-admin='true']")
     .forEach(el => el.classList.toggle("hidden", usuario?.rol !== "admin"));
   $("sidebarUserName").textContent = usuario?.nombre ?? "";
-  $("sidebarUserRole").textContent = usuario?.rol === "admin" ? "Administrador" : "Usuario";
+  const roles = { admin: "Administrador", usuario: "Usuario", invitado: "Solo lectura" };
+  $("sidebarUserRole").textContent = roles[usuario?.rol] ?? "";
+  const salida = usuario?.rol === "invitado" ? "Salir de la demo" : "Cerrar sesión";
+  $("logoutButton").setAttribute("aria-label", salida);
+  $("logoutButton").title = salida;
 }
 
 function limpiarSesion(mensaje = "") {
@@ -71,11 +75,18 @@ function mostrarError(error) {
 
 async function api(ruta, opciones = {}) {
   const actual = sesion;
+  const invitado = usuario?.rol === "invitado";
+  if (invitado) {
+    if ((opciones.method ?? "GET") !== "GET" || !/^\/vehiculos(?:\/|\?|$)/.test(ruta)) {
+      throw new Error("La demo permite únicamente consultar vehículos ficticios.");
+    }
+    ruta = "/demo" + ruta;
+  }
   const headers = { "X-AutoGestor-Request": "1" };
   if (opciones.body && !(opciones.body instanceof FormData)) headers["Content-Type"] = "application/json";
   let respuesta;
   try {
-    respuesta = await fetch(ruta, { ...opciones, headers });
+    respuesta = await fetch(ruta, { ...opciones, headers, credentials: invitado ? "omit" : "same-origin" });
   } catch {
     if (actual !== sesion) throw new SolicitudObsoleta();
     throw new Error("No se pudo conectar con el servidor. Intenta nuevamente.");
@@ -276,14 +287,25 @@ function irA(destino) {
 async function iniciar() {
   try {
     usuario = (await api("/usuarios/me")).datos;
-    aplicarPermisos();
-    $("loginModal").classList.add("hidden");
-    $("appShell").classList.remove("hidden");
-    irA("dashboard");
+    abrirPanel();
   } catch (error) {
     if (!(error instanceof SolicitudObsoleta)) $("loginError").textContent = error.message;
   }
 }
+
+function abrirPanel() {
+  aplicarPermisos();
+  $("loginModal").classList.add("hidden");
+  $("appShell").classList.remove("hidden");
+  irA("dashboard");
+}
+
+$("guestButton").onclick = () => {
+  if ($("loginForm").querySelector('[type="submit"]').disabled) return;
+  limpiarSesion();
+  usuario = { nombre: "Demo con datos ficticios", rol: "invitado" };
+  abrirPanel();
+};
 
 async function abrirFormulario(id = null) {
   if (usuario?.rol !== "admin") return;
@@ -468,6 +490,10 @@ $("loginForm").addEventListener("submit", async event => {
 });
 
 async function cerrarSesion() {
+  if (usuario?.rol === "invitado") {
+    limpiarSesion();
+    return;
+  }
   limpiarSesion();
   const boton = $("loginForm").querySelector('[type="submit"]');
   boton.disabled = true;
@@ -512,7 +538,8 @@ $("detailModal").addEventListener("keydown", event => {
 limpiarSesion();
 let cierrePendiente = false;
 try { cierrePendiente = sessionStorage.getItem("autogestor_cierre_pendiente") === "1"; } catch {}
-if (!cierrePendiente) iniciar();
+if (!cierrePendiente && new URLSearchParams(location.search).get("demo") === "1") $("guestButton").click();
+else if (!cierrePendiente) iniciar();
 else {
   $("loginError").textContent = "Queda pendiente confirmar el cierre con el servidor.";
   $("retryLogout").classList.remove("hidden");

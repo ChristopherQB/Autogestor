@@ -11,7 +11,11 @@ AutoGestor centraliza el inventario de vehículos de un negocio. El equipo puede
 
 [Abrir AutoGestor en Render](https://autogestor-lkvy.onrender.com/) · [Ver la API en Swagger](https://autogestor-lkvy.onrender.com/docs)
 
-AutoGestor está desplegado en **Render**, con **Neon** para la base de datos PostgreSQL y **Cloudinary** para las fotos. La primera visita puede tardar alrededor de un minuto si Render está reactivando el servicio. Para consultar el inventario se requiere una cuenta. Las capturas se tomaron en local con datos ficticios.
+AutoGestor está desplegado en **Render**, con **Neon** para la base de datos PostgreSQL y **Cloudinary** para las fotos. La primera visita puede tardar alrededor de un minuto si Render está reactivando el servicio. Las capturas se tomaron en local con datos ficticios.
+
+### Explorar la demo
+
+Selecciona **Explorar como invitado** en la pantalla de acceso o agrega `?demo=1` a la URL de una instancia que incluya esta función. Puedes consultar el panel, buscar por marca, precio o estado y abrir la ficha de los vehículos de ejemplo. La demo usa datos ficticios en rutas públicas `GET /demo/vehiculos`, independientes de PostgreSQL y de las cuentas. El inventario privado y sus escrituras siguen sujetos a autenticación y permisos.
 
 ## Capturas
 
