@@ -3,13 +3,13 @@
 ![Python 3.13](https://img.shields.io/badge/Python-3.13-3776AB?logo=python)
 ![FastAPI](https://img.shields.io/badge/FastAPI-API-009688?logo=fastapi)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-18-4169E1?logo=postgresql)
-[![CI en main](https://github.com/christomdf-oss/Autogestor/actions/workflows/pruebas.yml/badge.svg?branch=main)](https://github.com/christomdf-oss/Autogestor/actions/workflows/pruebas.yml)
+[![CI en main](https://github.com/ChristopherQB/Autogestor/actions/workflows/pruebas.yml/badge.svg?branch=main)](https://github.com/ChristopherQB/Autogestor/actions/workflows/pruebas.yml)
 
 AutoGestor centraliza el inventario de vehículos de un negocio. El equipo puede consultar unidades, filtrar por estado y precio y ver sus fotografías. Los administradores pueden cambiar el inventario y gestionar el acceso de los empleados.
 
 *AutoGestor is a vehicle inventory web application built with FastAPI and PostgreSQL. It provides role-based access, searchable inventory, image management, and automated tests.*
 
-[Abrir AutoGestor en Render](https://autogestor-lkvy.onrender.com/) · [Ver la API en Swagger](https://autogestor-lkvy.onrender.com/docs)
+[Abrir AutoGestor en Render](https://autogestor-lkvy.onrender.com/) · [Ver la API en Swagger](https://autogestor-lkvy.onrender.com/docs) · [Ver capturas](#capturas)
 
 AutoGestor está desplegado en **Render**, con **Neon** para la base de datos PostgreSQL y **Cloudinary** para las fotos. La primera visita puede tardar alrededor de un minuto si Render está reactivando el servicio. Para consultar el inventario se requiere una cuenta. Las capturas se tomaron en local con datos ficticios.
 
@@ -190,4 +190,4 @@ Las fotos de inventario son públicas por URL. Usa fotografías de catálogo sin
 
 El catálogo usa paginación por desplazamiento. Las sesiones duran 30 minutos y no se renuevan en segundo plano. Entre las siguientes mejoras están una demo de solo lectura con datos ficticios, recuperación de contraseña y una prueba de Cloudinary en un entorno de staging. [Decisiones técnicas](docs/DECISIONES_TECNICAS.md) · [Guía de entrevista](docs/ENTREVISTA_TECNICA.md)
 
-**Autor.** Christopher, Ingeniería en Sistemas Computacionales. [GitHub](https://github.com/christomdf-oss)
+**Autor.** Christopher, Ingeniería en Sistemas Computacionales. [GitHub](https://github.com/ChristopherQB)
