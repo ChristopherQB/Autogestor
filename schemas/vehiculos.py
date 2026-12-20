@@ -28,12 +28,20 @@ class VehiculoImagenResponse(BaseModel):
     principal: bool
 
 
-class VehiculoResponse(Vehiculo):
+class VehiculoCatalogo(Vehiculo):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
-    usuario_id: int
     imagenes: list[VehiculoImagenResponse] = Field(default_factory=list)
+
+
+class VehiculoResponse(VehiculoCatalogo):
+    usuario_id: int
+    publicado: bool = False
+
+
+class PublicacionVehiculo(BaseModel):
+    publicado: bool
 
 
 class VehiculoReciente(BaseModel):

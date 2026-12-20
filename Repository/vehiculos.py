@@ -17,9 +17,20 @@ def bloquear_vehiculo(db: Session, vehiculo_id: int):
 
 
 def obtener_vehiculos(
-    db: Session, pagina: int, limite: int, *, marca, modelo, precio_min, precio_max, estado
+    db: Session,
+    pagina: int,
+    limite: int,
+    *,
+    marca,
+    modelo,
+    precio_min,
+    precio_max,
+    estado,
+    solo_publicados=False,
 ):
     consulta = select(Vehiculo)
+    if solo_publicados:
+        consulta = consulta.where(Vehiculo.publicado.is_(True), Vehiculo.estado != "vendido")
     if marca:
         consulta = consulta.where(Vehiculo.marca.icontains(marca, autoescape=True))
     if modelo:

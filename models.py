@@ -39,6 +39,7 @@ class Vehiculo(Base):
     color = Column(String(50), nullable=False, default="No especificado")
     descripcion = Column(Text, nullable=True)
     estado = Column(String(20), nullable=False, default="disponible")
+    publicado = Column(Boolean, nullable=False, default=False, server_default="false")
     usuario_id = Column(Integer, ForeignKey("usuarios.id"), nullable=False)
     creado_en = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
     actualizado_en = Column(
@@ -77,7 +78,7 @@ Index(
 class Usuario(Base):
     __tablename__ = "usuarios"
     __table_args__ = (
-        CheckConstraint("rol IN ('admin', 'usuario')", name="ck_usuarios_rol"),
+        CheckConstraint("rol IN ('admin', 'usuario', 'invitado')", name="ck_usuarios_rol"),
         CheckConstraint("trim(nombre) <> ''", name="ck_usuarios_nombre"),
     )
 

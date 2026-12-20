@@ -38,7 +38,9 @@ function aplicarPermisos() {
   document.querySelectorAll("button.admin-only,.nav-item.admin-only,[data-admin='true']")
     .forEach(el => el.classList.toggle("hidden", usuario?.rol !== "admin"));
   $("sidebarUserName").textContent = usuario?.nombre ?? "";
-  $("sidebarUserRole").textContent = usuario?.rol === "admin" ? "Administrador" : "Usuario";
+  const roles = { admin: "Administrador", usuario: "Usuario", invitado: "Invitado · Solo lectura" };
+  $("sidebarUserRole").textContent = roles[usuario?.rol] ?? "";
+  document.querySelector('[data-section="dashboard"]').classList.toggle("hidden", usuario?.rol === "invitado");
 }
 
 function limpiarSesion(mensaje = "") {
@@ -126,10 +128,27 @@ function renderVehiculos(contenedor, lista) {
       + texto(v.color) + '</p><strong>' + precio(v.precio) + '</strong><div class="vehicle-actions">'
       + '<button type="button" data-action="ver">Ver detalles</button>'
       + (usuario?.rol === "admin"
-        ? '<button type="button" data-action="editar">Editar</button><button type="button" class="danger" data-action="eliminar">Eliminar</button>'
+        ? '<button type="button" data-action="editar">Editar</button>'
+          + '<button type="button" data-action="publicar">' + (v.publicado ? "Quitar del catálogo" : "Publicar en catálogo") + '</button>'
+          + '<button type="button" class="danger" data-action="eliminar">Eliminar</button>'
         : '') + '</div></div>';
     card.querySelector('[data-action="ver"]').onclick = event => verDetalle(v.id, event.currentTarget);
     card.querySelector('[data-action="editar"]')?.addEventListener("click", () => abrirFormulario(v.id));
+    card.querySelector('[data-action="publicar"]')?.addEventListener("click", async event => {
+      if (!v.publicado && !confirm("¿Compartir esta ficha y sus fotos con los invitados?")) return;
+      const boton = event.currentTarget;
+      boton.disabled = true;
+      try {
+        await api("/vehiculos/" + v.id + "/publicacion", {
+          method: "PUT", body: JSON.stringify({ publicado: !v.publicado }),
+        });
+        if (vistas[seccion]) await cargarPagina(seccion);
+      } catch (error) {
+        mostrarError(error);
+      } finally {
+        boton.disabled = false;
+      }
+    });
     card.querySelector('[data-action="eliminar"]')?.addEventListener("click", event => eliminarVehiculo(v.id, event.currentTarget));
     contenedor.append(card);
   }
@@ -144,7 +163,7 @@ function renderUsuarios(contenedor, lista) {
     fila.innerHTML = '<div><strong>' + texto(u.nombre) + (propia ? ' (Tú)' : '') + '</strong><p>'
       + texto(u.email) + '</p><p>' + (u.activo ? "Cuenta activa" : "Cuenta desactivada")
       + '</p></div><div class="user-row-controls"><select aria-label="Rol de ' + texto(u.nombre)
-      + '"><option value="usuario">Usuario</option><option value="admin">Administrador</option></select>'
+      + '"><option value="usuario">Usuario</option><option value="invitado">Invitado</option><option value="admin">Administrador</option></select>'
       + '<button type="button">' + (u.activo ? "Desactivar" : "Activar") + '</button></div>';
     const selector = fila.querySelector("select");
     const boton = fila.querySelector("button");
@@ -260,6 +279,7 @@ async function cargarDashboard() {
 
 function irA(destino) {
   if (!usuario || (["agregar", "usuarios"].includes(destino) && usuario.rol !== "admin")) return;
+  if (usuario.rol === "invitado" && !["vehiculos", "buscar"].includes(destino)) return;
   seccion = destino;
   document.querySelectorAll(".page-section").forEach(el => el.classList.toggle("hidden", el.id !== "section-" + destino));
   document.querySelectorAll(".nav-item[data-section]").forEach(el => {
@@ -267,7 +287,8 @@ function irA(destino) {
     if (el.dataset.section === destino) el.setAttribute("aria-current", "page");
     else el.removeAttribute("aria-current");
   });
-  document.querySelector(".topbar h1").textContent = nombres[destino];
+  document.querySelector(".topbar h1").textContent =
+    usuario.rol === "invitado" && destino === "vehiculos" ? "Catálogo de vehículos" : nombres[destino];
   if (destino === "dashboard") cargarDashboard();
   if (vistas[destino]) cargarPagina(destino);
   window.scrollTo({ top: 0 });
@@ -279,7 +300,7 @@ async function iniciar() {
     aplicarPermisos();
     $("loginModal").classList.add("hidden");
     $("appShell").classList.remove("hidden");
-    irA("dashboard");
+    irA(usuario.rol === "invitado" ? "vehiculos" : "dashboard");
   } catch (error) {
     if (!(error instanceof SolicitudObsoleta)) $("loginError").textContent = error.message;
   }

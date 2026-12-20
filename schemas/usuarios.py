@@ -3,7 +3,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints, field_validator
 
 Nombre = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)]
-Rol = Literal["admin", "usuario"]
+Rol = Literal["admin", "usuario", "invitado"]
 
 
 class UsuarioCreate(BaseModel):

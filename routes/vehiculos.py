@@ -10,7 +10,9 @@ from schemas.vehiculos import (
     EstadoVehiculo,
     MensajeResponse,
     PrecioFiltro,
+    PublicacionVehiculo,
     Vehiculo,
+    VehiculoCatalogo,
     VehiculoImagenResponse,
     VehiculoResponse,
 )
@@ -20,12 +22,14 @@ from services import fotografias, vehiculos
 router = APIRouter(prefix="/vehiculos", tags=["Vehículos y fotografías"])
 Db = Annotated[Session, Depends(get_db)]
 Admin = Annotated[dict, Depends(verificar_admin)]
+Identidad = Annotated[dict, Depends(obtener_usuario_actual)]
 
 
-@router.get("", response_model=list[VehiculoResponse], dependencies=[Depends(obtener_usuario_actual)])
+@router.get("", response_model=list[VehiculoResponse | VehiculoCatalogo])
 def listar_vehiculos(
     response: Response,
     db: Db,
+    identidad: Identidad,
     marca: str | None = Query(None, max_length=50),
     modelo: str | None = Query(None, max_length=50),
     precio_min: PrecioFiltro | None = None,
@@ -46,22 +50,40 @@ def listar_vehiculos(
         precio_min=precio_min,
         precio_max=precio_max,
         estado=estado,
+        solo_publicados=identidad["rol"] == "invitado",
     )
     response.headers["X-Total-Count"] = str(total)
+    if identidad["rol"] == "invitado":
+        return [VehiculoCatalogo.model_validate(v) for v in resultados]
     return resultados
 
 
-@router.get(
-    "/estadisticas", response_model=EstadisticasInventario, dependencies=[Depends(obtener_usuario_actual)]
-)
-def estadisticas(db: Db):
+@router.get("/estadisticas", response_model=EstadisticasInventario)
+def estadisticas(db: Db, identidad: Identidad):
     """Devuelve totales, distribución por marca y cinco vehículos recientes."""
+    if identidad["rol"] == "invitado":
+        raise HTTPException(403, "Las estadísticas son internas")
     return repo.obtener_estadisticas(db)
 
 
-@router.get("/{id}", response_model=VehiculoResponse, dependencies=[Depends(obtener_usuario_actual)])
-def obtener_vehiculo(id: int, db: Db):
-    return vehiculos.obtener_vehiculo(db, id)
+@router.get("/{id}", response_model=VehiculoResponse | VehiculoCatalogo)
+def obtener_vehiculo(id: int, db: Db, identidad: Identidad):
+    vehiculo = vehiculos.obtener_vehiculo(db, id)
+    if identidad["rol"] == "invitado":
+        if not vehiculo.publicado or vehiculo.estado == "vendido":
+            raise HTTPException(404, "Vehículo no encontrado")
+        return VehiculoCatalogo.model_validate(vehiculo)
+    return vehiculo
+
+
+@router.put("/{id}/publicacion", response_model=VehiculoResponse, dependencies=[Depends(verificar_admin)])
+def editar_publicacion(id: int, datos: PublicacionVehiculo, db: Db):
+    vehiculo = repo.bloquear_vehiculo(db, id)
+    if vehiculo is None:
+        raise HTTPException(404, "Vehículo no encontrado")
+    vehiculo.publicado = datos.publicado
+    db.commit()
+    return vehiculo
 
 
 @router.post("", status_code=201, response_model=VehiculoResponse)
