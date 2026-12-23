@@ -11,6 +11,7 @@ from security import ahora
 from services import almacenamiento
 
 MAX_IMAGENES = 10
+VIGENCIA_RESERVA_CARGA_SEGUNDOS = 60 * 60
 logger = logging.getLogger(__name__)
 
 
@@ -44,7 +45,7 @@ def procesar_borrado(db: Session, pendiente_id: int) -> bool:
 def subir_imagen(db: Session, vehiculo_id: int, archivo: UploadFile):
     contenido, extension = almacenamiento.leer_imagen(archivo)
     url, public_id = almacenamiento.destino_imagen(extension)
-    pendiente_id = registrar_borrado(db, url, public_id, ahora() + 3600)
+    pendiente_id = registrar_borrado(db, url, public_id, ahora() + VIGENCIA_RESERVA_CARGA_SEGUNDOS)
     db.commit()
 
     intento_almacenamiento = False
@@ -62,7 +63,7 @@ def subir_imagen(db: Session, vehiculo_id: int, archivo: UploadFile):
             raise HTTPException(404, "Vehículo no encontrado")
         cantidad = repositorio.contar_imagenes(db, vehiculo_id)
         if cantidad >= MAX_IMAGENES:
-            raise HTTPException(409, "Máximo 10 fotografías por vehículo")
+            raise HTTPException(409, f"Máximo {MAX_IMAGENES} fotografías por vehículo")
         intento_almacenamiento = True
         url = almacenamiento.guardar_imagen(contenido, url, public_id)
         imagen = VehiculoImagen(
