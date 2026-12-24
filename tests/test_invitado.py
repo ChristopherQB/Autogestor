@@ -35,3 +35,8 @@ def test_invitado_solo_consulta_vehiculos_publicados(cliente, admin, credenciale
     assert cliente.put(ruta, headers=headers, json={"publicado": False}).status_code == 403
     assert cliente.put(ruta, headers=admin, json={"publicado": False}).status_code == 200
     assert cliente.get(f"/vehiculos/{publico}", headers=headers).status_code == 404
+
+    listado = cliente.get("/vehiculos", headers=headers, params={"pagina": 1, "limite": 1})
+    assert listado.status_code == 200
+    assert listado.headers["X-Total-Count"] == "0"
+    assert listado.json() == []
