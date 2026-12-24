@@ -109,20 +109,13 @@ def bloquear_y_buscar_imagen(db: Session, vehiculo_id: int, imagen_id: int):
     return imagen
 
 
-def eliminar_imagen(db: Session, vehiculo_id: int, imagen_id: int):
+def eliminar_imagen(db: Session, vehiculo_id: int, imagen_id: int) -> None:
     imagen = bloquear_y_buscar_imagen(db, vehiculo_id, imagen_id)
     pendiente = registrar_borrado(db, imagen.url, imagen.public_id)
     db.delete(imagen)
     db.flush()
     if imagen.principal:
-        reemplazo = db.scalar(
-            select(VehiculoImagen)
-            .where(
-                VehiculoImagen.vehiculo_id == vehiculo_id,
-            )
-            .order_by(VehiculoImagen.id)
-            .limit(1)
-        )
+        reemplazo = repositorio.obtener_imagen_mas_antigua(db, vehiculo_id)
         if reemplazo:
             reemplazo.principal = True
     db.commit()

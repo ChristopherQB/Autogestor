@@ -87,6 +87,15 @@ def contar_imagenes(db: Session, vehiculo_id: int) -> int:
     return db.scalar(select(func.count(VehiculoImagen.id)).where(VehiculoImagen.vehiculo_id == vehiculo_id))
 
 
+def obtener_imagen_mas_antigua(db: Session, vehiculo_id: int) -> VehiculoImagen | None:
+    return db.scalar(
+        select(VehiculoImagen)
+        .where(VehiculoImagen.vehiculo_id == vehiculo_id)
+        .order_by(VehiculoImagen.id)
+        .limit(1)
+    )
+
+
 def establecer_imagen_principal(db: Session, imagen: VehiculoImagen) -> None:
     db.execute(
         update(VehiculoImagen)
