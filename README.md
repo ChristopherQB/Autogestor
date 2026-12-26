@@ -15,6 +15,13 @@ AutoGestor está desplegado en **Render**, con **Neon** para la base de datos Po
 
 ## Acceso para visitantes
 
+Abre [la demo de AutoGestor](https://autogestor-lkvy.onrender.com/) e inicia sesión con esta cuenta de solo lectura.
+
+| Campo | Datos de acceso |
+| --- | --- |
+| Correo | `invitado@christopherqb.github.io` |
+| Contraseña | `AutoDemo2026` |
+
 AutoGestor admite cuentas de **invitado** desde el formulario habitual de inicio de sesión. Una cuenta de invitado puede buscar y abrir vehículos compartidos por administración. Las estadísticas internas, los usuarios y las escrituras quedan reservados a los roles correspondientes.
 
 Para habilitar el acceso en tu instalación, aplica las migraciones, crea la cuenta con rol **Invitado (catálogo)** en **Usuarios** y pulsa **Publicar en catálogo** en los vehículos que quieras compartir. El catálogo incluye unidades publicadas disponibles o apartadas.
