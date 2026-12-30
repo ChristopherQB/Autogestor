@@ -2,7 +2,7 @@
 
 ## ¿Qué problema resuelve el proyecto?
 
-Centraliza vehículos, estados, precios y fotografías. Un usuario consulta el catálogo y los administradores gestionan inventario y cuentas. Puedes mostrar en Swagger el listado paginado y en la interfaz el flujo de alta, búsqueda y edición.
+Centraliza vehículos, estados, precios y fotografías. Los invitados consultan las unidades publicadas y los administradores gestionan el inventario y las cuentas. Para enseñar la aplicación, abre el catálogo público, aplica un filtro y revisa una ficha. [Recorrido de la demo para invitados](DEMO_INVITADOS.md)
 
 ## ¿Qué sucede al listar los vehículos?
 
@@ -46,4 +46,4 @@ Significa que pasaron los trabajos configurados para ese commit. En AutoGestor c
 
 ## ¿Qué mejorarías después y cómo lo decidirías?
 
-Mediría primero latencia de listados y fotos, frecuencia de borrados pendientes y fallos de arranque. Si las búsquedas parciales son lentas con datos representativos, revisaría `EXPLAIN` antes de agregar índices. Si un catálogo necesita fotos privadas, incorporaría URLs firmadas. Para el portafolio priorizaría una demo de lectura y una prueba de staging de Cloudinary.
+Mediría primero latencia de listados y fotos, frecuencia de borrados pendientes y fallos de arranque. Si las búsquedas parciales son lentas con datos representativos, revisaría `EXPLAIN` antes de agregar índices. Si un catálogo necesita fotos privadas, incorporaría URLs firmadas. Ya hay una demo de lectura. Una prueba en un entorno de staging permitiría comprobar la integración con Cloudinary.
