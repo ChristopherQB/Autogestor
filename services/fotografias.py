@@ -11,6 +11,7 @@ from security import ahora
 from services import almacenamiento
 
 MAX_IMAGENES = 10
+VIGENCIA_RESERVA_CARGA_SEGUNDOS = 60 * 60
 logger = logging.getLogger(__name__)
 
 
@@ -44,7 +45,7 @@ def procesar_borrado(db: Session, pendiente_id: int) -> bool:
 def subir_imagen(db: Session, vehiculo_id: int, archivo: UploadFile):
     contenido, extension = almacenamiento.leer_imagen(archivo)
     url, public_id = almacenamiento.destino_imagen(extension)
-    pendiente_id = registrar_borrado(db, url, public_id, ahora() + 3600)
+    pendiente_id = registrar_borrado(db, url, public_id, ahora() + VIGENCIA_RESERVA_CARGA_SEGUNDOS)
     db.commit()
 
     intento_almacenamiento = False
@@ -62,7 +63,7 @@ def subir_imagen(db: Session, vehiculo_id: int, archivo: UploadFile):
             raise HTTPException(404, "Vehículo no encontrado")
         cantidad = repositorio.contar_imagenes(db, vehiculo_id)
         if cantidad >= MAX_IMAGENES:
-            raise HTTPException(409, "Máximo 10 fotografías por vehículo")
+            raise HTTPException(409, f"Máximo {MAX_IMAGENES} fotografías por vehículo")
         intento_almacenamiento = True
         url = almacenamiento.guardar_imagen(contenido, url, public_id)
         imagen = VehiculoImagen(
@@ -108,20 +109,13 @@ def bloquear_y_buscar_imagen(db: Session, vehiculo_id: int, imagen_id: int):
     return imagen
 
 
-def eliminar_imagen(db: Session, vehiculo_id: int, imagen_id: int):
+def eliminar_imagen(db: Session, vehiculo_id: int, imagen_id: int) -> None:
     imagen = bloquear_y_buscar_imagen(db, vehiculo_id, imagen_id)
     pendiente = registrar_borrado(db, imagen.url, imagen.public_id)
     db.delete(imagen)
     db.flush()
     if imagen.principal:
-        reemplazo = db.scalar(
-            select(VehiculoImagen)
-            .where(
-                VehiculoImagen.vehiculo_id == vehiculo_id,
-            )
-            .order_by(VehiculoImagen.id)
-            .limit(1)
-        )
+        reemplazo = repositorio.obtener_imagen_mas_antigua(db, vehiculo_id)
         if reemplazo:
             reemplazo.principal = True
     db.commit()

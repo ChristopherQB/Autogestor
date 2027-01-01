@@ -5,8 +5,10 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 TextoVehiculo = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)]
 EstadoVehiculo = Literal["disponible", "apartado", "vendido"]
-PrecioFiltro = Annotated[Decimal, Field(ge=0, max_digits=14, decimal_places=2)]
-Precio = Annotated[Decimal, Field(gt=0, max_digits=14, decimal_places=2)]
+PRECISION_PRECIO = 14
+DECIMALES_PRECIO = 2
+PrecioFiltro = Annotated[Decimal, Field(ge=0, max_digits=PRECISION_PRECIO, decimal_places=DECIMALES_PRECIO)]
+Precio = Annotated[Decimal, Field(gt=0, max_digits=PRECISION_PRECIO, decimal_places=DECIMALES_PRECIO)]
 
 
 class Vehiculo(BaseModel):

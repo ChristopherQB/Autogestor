@@ -9,13 +9,16 @@ from models import BorradoImagenPendiente
 from security import ahora
 from services.fotografias import procesar_borrado
 
+LOTE_PREDETERMINADO = 100
+LOTE_MAXIMO = 1000
+
 
 def main() -> int:
     parser = ArgumentParser(description=__doc__)
-    parser.add_argument("--limite", type=int, default=100)
+    parser.add_argument("--limite", type=int, default=LOTE_PREDETERMINADO)
     args = parser.parse_args()
-    if not 1 <= args.limite <= 1000:
-        parser.error("--limite debe estar entre 1 y 1000")
+    if not 1 <= args.limite <= LOTE_MAXIMO:
+        parser.error(f"--limite debe estar entre 1 y {LOTE_MAXIMO}")
 
     with SessionLocal() as db:
         ids = db.scalars(

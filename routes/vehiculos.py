@@ -23,6 +23,9 @@ router = APIRouter(prefix="/vehiculos", tags=["Vehículos y fotografías"])
 Db = Annotated[Session, Depends(get_db)]
 Admin = Annotated[dict, Depends(verificar_admin)]
 Identidad = Annotated[dict, Depends(obtener_usuario_actual)]
+PAGINA_MAXIMA = 1_000_000
+VEHICULOS_POR_PAGINA = 10
+MAX_VEHICULOS_POR_PAGINA = 100
 
 
 @router.get("", response_model=list[VehiculoResponse | VehiculoCatalogo])
@@ -35,12 +38,13 @@ def listar_vehiculos(
     precio_min: PrecioFiltro | None = None,
     precio_max: PrecioFiltro | None = None,
     estado: EstadoVehiculo | None = None,
-    pagina: int = Query(1, ge=1, le=1_000_000),
-    limite: int = Query(10, ge=1, le=100),
+    pagina: int = Query(1, ge=1, le=PAGINA_MAXIMA),
+    limite: int = Query(VEHICULOS_POR_PAGINA, ge=1, le=MAX_VEHICULOS_POR_PAGINA),
 ):
     """Lista vehículos del más reciente al más antiguo. X-Total-Count incluye todos los resultados filtrados."""
     if precio_min is not None and precio_max is not None and precio_min > precio_max:
         raise HTTPException(422, "El precio mínimo debe ser menor o igual al máximo")
+    es_invitado = identidad["rol"] == "invitado"
     resultados, total = repo.obtener_vehiculos(
         db,
         pagina,
@@ -50,10 +54,10 @@ def listar_vehiculos(
         precio_min=precio_min,
         precio_max=precio_max,
         estado=estado,
-        solo_publicados=identidad["rol"] == "invitado",
+        solo_publicados=es_invitado,
     )
     response.headers["X-Total-Count"] = str(total)
-    if identidad["rol"] == "invitado":
+    if es_invitado:
         return [VehiculoCatalogo.model_validate(v) for v in resultados]
     return resultados
 

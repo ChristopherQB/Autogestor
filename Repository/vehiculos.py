@@ -1,14 +1,17 @@
+from decimal import Decimal
+from typing import Sequence
+
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, selectinload
 
 from models import Vehiculo, VehiculoImagen
 
 
-def obtener_vehiculo_por_id(db: Session, vehiculo_id: int):
+def obtener_vehiculo_por_id(db: Session, vehiculo_id: int) -> Vehiculo | None:
     return db.get(Vehiculo, vehiculo_id)
 
 
-def bloquear_vehiculo(db: Session, vehiculo_id: int):
+def bloquear_vehiculo(db: Session, vehiculo_id: int) -> Vehiculo | None:
     # SQLite serializa escrituras. PostgreSQL bloquea únicamente el vehículo.
     if db.get_bind().dialect.name == "sqlite":
         db.execute(update(Vehiculo).where(Vehiculo.id == vehiculo_id).values(id=Vehiculo.id))
@@ -21,13 +24,13 @@ def obtener_vehiculos(
     pagina: int,
     limite: int,
     *,
-    marca,
-    modelo,
-    precio_min,
-    precio_max,
-    estado,
-    solo_publicados=False,
-):
+    marca: str | None,
+    modelo: str | None,
+    precio_min: Decimal | None,
+    precio_max: Decimal | None,
+    estado: str | None,
+    solo_publicados: bool = False,
+) -> tuple[Sequence[Vehiculo], int | None]:
     consulta = select(Vehiculo)
     if solo_publicados:
         consulta = consulta.where(Vehiculo.publicado.is_(True), Vehiculo.estado != "vendido")
@@ -82,6 +85,15 @@ def imagen_del_vehiculo(db: Session, vehiculo_id: int, imagen_id: int):
 
 def contar_imagenes(db: Session, vehiculo_id: int) -> int:
     return db.scalar(select(func.count(VehiculoImagen.id)).where(VehiculoImagen.vehiculo_id == vehiculo_id))
+
+
+def obtener_imagen_mas_antigua(db: Session, vehiculo_id: int) -> VehiculoImagen | None:
+    return db.scalar(
+        select(VehiculoImagen)
+        .where(VehiculoImagen.vehiculo_id == vehiculo_id)
+        .order_by(VehiculoImagen.id)
+        .limit(1)
+    )
 
 
 def establecer_imagen_principal(db: Session, imagen: VehiculoImagen) -> None:
